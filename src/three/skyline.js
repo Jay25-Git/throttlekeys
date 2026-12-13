@@ -57,7 +57,7 @@ function windowTexture(density) {
   return tex
 }
 
-export function buildSkyline({ from, to }) {
+export function buildSkyline({ from, to, track }) {
   const group = new THREE.Group()
   const bag = TYPES.flatMap((t) => Array(t.weight).fill(t))
   const slots = new Map(TYPES.map((t) => [t.name, []]))
@@ -73,9 +73,11 @@ export function buildSkyline({ from, to }) {
       ]) {
         if (Math.random() < 0.22) continue
         const type = bag[Math.floor(Math.random() * bag.length)]
+        const at = track.placeAt(z + rand(-14, 14), side * (dist + rand(-spread, spread)))
         slots.get(type.name).push({
-          x: side * (dist + rand(-spread, spread)),
-          z: z + rand(-14, 14),
+          x: at.x,
+          z: at.z,
+          heading: at.heading,
           scale: new THREE.Vector3(rand(0.7, 1.3), rand(0.55, 1.5), rand(0.7, 1.3)),
           rotY: rand(-0.35, 0.35),
           colour: new THREE.Color(PALETTE[Math.floor(Math.random() * PALETTE.length)]),
@@ -109,7 +111,7 @@ export function buildSkyline({ from, to }) {
     const pos = new THREE.Vector3()
     list.forEach((slot, i) => {
       pos.set(slot.x, (h * slot.scale.y) / 2, slot.z)
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), slot.rotY)
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), slot.heading + slot.rotY)
       m.compose(pos, q, slot.scale)
       mesh.setMatrixAt(i, m)
       mesh.setColorAt(i, slot.colour)

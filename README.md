@@ -175,9 +175,13 @@ us**. The two legal pages are hash routes (`#/privacy`, `#/terms`) so they are
 linkable and bookmarkable and the browser back button works, without pulling in
 a routing library for two static pages.
 
-The privacy policy says the game collects nothing, and that is checkable: there
-is no `localStorage`, no cookie, no `fetch`, and no third-party script anywhere
-in `src/`. The only runtime dependencies are React and three.js, both bundled.
+The **game** stores nothing and sends nothing: no `localStorage`, no cookie and
+no `fetch` anywhere in `src/`, and the only runtime dependencies are React and
+three.js, both bundled. The **page** does load Google AdSense from
+`index.html`, which sets its own cookies, so the privacy policy discloses that
+separately rather than claiming the site is tracker-free. If you ever remove
+the AdSense tag, the advertising and cookies sections of the policy should go
+with it.
 
 Made by [Nokto](https://www.nokto.in) · <throttlekeysgame@gmail.com>
 

@@ -61,9 +61,14 @@ const typeAhead = async (chars, wpm) => {
   return done
 }
 
-const startRace = async (tier, bots) => {
+const setSlider = async (index, value) => {
+  await page.locator('.slider__input').nth(index).fill(String(value))
+}
+const startRace = async (tier, bots, { level = 30, metres = 1200 } = {}) => {
   await tap('Fewer opponents', 12)
   await tap('More opponents', bots - 2)
+  await setSlider(0, level)
+  await setSlider(1, metres)
   await page.locator('.tier', { hasText: tier }).click()
   await page.locator('.btn--play').click()
   await page.waitForSelector('.gate', { timeout: 120000 })
@@ -87,6 +92,13 @@ await page.screenshot({ path: shot('1-menu') })
 log('\n== Loading, grid and countdown ==')
 await tap('Fewer opponents', 12)
 await tap('More opponents', 1) // 3 opponents, 4 cars
+check('two drag sliders on the menu', (await page.locator('.slider__input').count()) === 2)
+// Level 10 is about 34 wpm. This run spends ~15s deliberately idle on
+// diagnostics, so the opponents have to be genuinely gentle to still lose.
+await page.locator('.slider__input').nth(0).fill('10')
+await page.locator('.slider__input').nth(1).fill('900') // short race
+check('level readout updates', (await page.locator('.slider__readout').first().innerText()) === 'Level 10')
+check('length readout updates', (await page.locator('.slider__readout').nth(1).innerText()) === '0.9 km')
 await page.locator('.tier', { hasText: 'Easy' }).click()
 // The sampler has to be armed before Play: the track can finish building in
 // less time than a single round-trip from the test runner.
@@ -254,15 +266,15 @@ const stat = (n) => page.locator(`.statgrid .stat:nth-child(${n}) .stat__value`)
 const net = Number(await page.locator('.stat--hero .stat__value').innerText())
 const topSpeed = Number(await stat(4))
 log(`  place=${place} net=${net} wpm, top speed=${topSpeed} km/h`)
-check('placed 1st against easy bots', place === '1st', `got ${place}`)
+check('placed 1st against level 10 bots', place === '1st', `got ${place}`)
 check('net wpm is sane', net > 20 && net < 400)
 check('top speed recorded', topSpeed > 80, `${topSpeed} km/h`)
-// Easy budgets 165 characters of track; momentum lets you cross a hair early.
+// 900 m of road at five metres a character is about 180 characters.
 const correctChars = Number(await stat(6))
-log(`  typed ${correctChars} characters (tier budget 165); stream reached ${beforeFinish}`)
+log(`  typed ${correctChars} characters (900 m ~= 180); stream reached ${beforeFinish}`)
 check(
-  'race length matched the tier budget',
-  correctChars > 140 && correctChars < 210,
+  'race length matched the slider',
+  correctChars > 150 && correctChars < 230,
   String(correctChars),
 )
 check('standings list all 4 racers', (await page.locator('.standing').count()) === 4)
@@ -276,10 +288,10 @@ check(
 )
 await page.screenshot({ path: shot('6-results'), fullPage: true })
 
-log('\n== Eleven-car grid on god tier ==')
+log('\n== Eleven cars, level 95 opponents ==')
 await page.locator('.btn--ghost', { hasText: 'Change settings' }).click()
 await page.waitForSelector('.menu')
-await startRace('God', 10)
+await startRace('God', 10, { level: 95, metres: 1600 })
 check('11 cars on the leaderboard', (await page.locator('.board__row').count()) === 11)
 
 const godPassage = await passageText()
@@ -301,7 +313,7 @@ const standings = await page.evaluate(() =>
 const me = standings.find((r) => r.you)
 const bots = standings.filter((r) => !r.you)
 log(`  you ${me.pct}% vs bots ${bots.map((b) => b.pct).join('/')}%`)
-check('every god bot is ahead of a 70 wpm human', bots.every((b) => b.pct > me.pct))
+check('level 95 bots are ahead of a 70 wpm human', bots.every((b) => b.pct > me.pct))
 await page.screenshot({ path: shot('7-god-grid') })
 
 log('\n== Health ==')

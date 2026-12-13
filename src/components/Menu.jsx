@@ -1,17 +1,27 @@
 import { useRef, useState } from 'react'
 import {
   DEFAULT_BOTS,
+  DEFAULT_LEVEL,
+  DEFAULT_RACE_M,
   DIFFICULTIES,
   MAX_BOTS,
+  MAX_LEVEL,
+  MAX_RACE_M,
   MIN_BOTS,
+  MIN_LEVEL,
+  MIN_RACE_M,
+  RACE_STEP_M,
+  describeLevel,
+  describeRace,
+  levelToWpm,
 } from '../data/difficulty.js'
 import '../styles/menu.css'
 
 export default function Menu({ onPlay, initial }) {
-  const [difficultyId, setDifficultyId] = useState(
-    initial?.difficultyId ?? 'medium',
-  )
+  const [difficultyId, setDifficultyId] = useState(initial?.difficultyId ?? 'medium')
   const [botCount, setBotCount] = useState(initial?.botCount ?? DEFAULT_BOTS)
+  const [botLevel, setBotLevel] = useState(initial?.botLevel ?? DEFAULT_LEVEL)
+  const [raceMeters, setRaceMeters] = useState(initial?.raceMeters ?? DEFAULT_RACE_M)
   const cardRefs = useRef([])
 
   // Arrow keys walk the difficulty row; Enter plays straight from a card.
@@ -28,17 +38,17 @@ export default function Menu({ onPlay, initial }) {
     }
   }
 
-  const play = () => onPlay({ difficultyId, botCount })
+  const play = () => onPlay({ difficultyId, botCount, botLevel, raceMeters })
 
   return (
     <div className="menu">
       <p className="menu__tagline">
-        Pick your opponents, pick your poison, and out-type them to the line.
+        Pick your words, set the pace, and out-type the grid to the line.
       </p>
 
       <section className="menu__section">
-        <h2 className="menu__heading">Difficulty</h2>
-        <div className="menu__grid" role="radiogroup" aria-label="Difficulty">
+        <h2 className="menu__heading">What you type</h2>
+        <div className="menu__grid" role="radiogroup" aria-label="Text difficulty">
           {DIFFICULTIES.map((d, i) => {
             const selected = d.id === difficultyId
             return (
@@ -56,13 +66,42 @@ export default function Menu({ onPlay, initial }) {
               >
                 <span className="tier__name">{d.label}</span>
                 <span className="tier__blurb">{d.blurb}</span>
-                <span className="tier__speed">
-                  bots {d.botWpm[0]}&ndash;{d.botWpm[1]} wpm
-                </span>
               </button>
             )
           })}
         </div>
+      </section>
+
+      <section className="menu__section">
+        <h2 className="menu__heading">Opponent level</h2>
+        <Slider
+          label="Opponent level"
+          min={MIN_LEVEL}
+          max={MAX_LEVEL}
+          step={1}
+          value={botLevel}
+          onChange={setBotLevel}
+          readout={`Level ${botLevel}`}
+          caption={`${describeLevel(botLevel)} — about ${Math.round(levelToWpm(botLevel))} wpm`}
+          format={(v) => `Level ${v}`}
+        />
+      </section>
+
+      <section className="menu__section">
+        <h2 className="menu__heading">Race length</h2>
+        <Slider
+          label="Race length"
+          min={MIN_RACE_M}
+          max={MAX_RACE_M}
+          step={RACE_STEP_M}
+          value={raceMeters}
+          onChange={setRaceMeters}
+          readout={`${(raceMeters / 1000).toFixed(1)} km`}
+          caption={`${describeRace(raceMeters)} — ${raceMeters} m, roughly ${Math.round(
+            raceMeters / 5,
+          )} characters`}
+          format={(v) => `${v} metres`}
+        />
       </section>
 
       <section className="menu__section">
@@ -99,6 +138,34 @@ export default function Menu({ onPlay, initial }) {
       <button type="button" className="btn btn--play" onClick={play}>
         Play
       </button>
+    </div>
+  )
+}
+
+// A native range input, restyled. Keeping the real control means drag, click,
+// arrow keys, Home/End and screen readers all work without reimplementing them.
+function Slider({ label, min, max, step, value, onChange, readout, caption, format }) {
+  const pct = ((value - min) / (max - min)) * 100
+  return (
+    <div className="slider" style={{ '--fill': `${pct}%` }}>
+      <div className="slider__head">
+        <strong className="slider__readout">{readout}</strong>
+        <span className="slider__bounds">
+          {format(min)} &ndash; {format(max)}
+        </span>
+      </div>
+      <input
+        className="slider__input"
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        aria-valuetext={format(value)}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <p className="slider__caption">{caption}</p>
     </div>
   )
 }

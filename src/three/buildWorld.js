@@ -5,34 +5,32 @@ export const MIN_ROAD_HALF_WIDTH = 12
 const TILE_LENGTH = 20 // metres of road per texture tile
 const RUN_IN = 140 // track behind the start line
 const RUN_OUT = 260 // track beyond the finish
+const STEP = 5 // metres between swept cross-sections
 
 // Asphalt with lane markings painted exactly between the lanes this race is
 // actually using, so nobody ends up driving along a white line.
-function roadTexture(laneXs, ROAD_HALF_WIDTH) {
+function roadTexture(laneXs, halfWidth) {
   const px = 1024
   const c = document.createElement('canvas')
   c.width = 512
   c.height = px
   const g = c.getContext('2d')
-  const W = ROAD_HALF_WIDTH * 2
-  const toPx = (metres) => ((metres + ROAD_HALF_WIDTH) / W) * c.width
+  const W = halfWidth * 2
+  const toPx = (metres) => ((metres + halfWidth) / W) * c.width
 
   g.fillStyle = '#1b1c21'
   g.fillRect(0, 0, c.width, c.height)
 
-  // Coarse aggregate so the surface is not a flat grey slab.
   for (let i = 0; i < 2600; i++) {
     const v = 20 + Math.random() * 26
     g.fillStyle = `rgb(${v},${v + 1},${v + 4})`
     g.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2)
   }
-  // Faint darker tyre paths down each lane.
   g.fillStyle = 'rgba(0,0,0,0.16)'
   for (const x of laneXs) {
     g.fillRect(toPx(x - 0.95), 0, (1.9 / W) * c.width, c.height)
   }
 
-  // Dashed dividers at the midpoint of every neighbouring pair of lanes.
   g.fillStyle = 'rgba(226,226,220,0.82)'
   const dashW = (0.14 / W) * c.width
   for (let i = 0; i < laneXs.length - 1; i++) {
@@ -42,9 +40,8 @@ function roadTexture(laneXs, ROAD_HALF_WIDTH) {
     }
   }
 
-  // Solid edge lines.
   const edgeW = (0.2 / W) * c.width
-  for (const x of [-ROAD_HALF_WIDTH + 0.7, ROAD_HALF_WIDTH - 0.7]) {
+  for (const x of [-halfWidth + 0.7, halfWidth - 0.7]) {
     g.fillStyle = 'rgba(236,236,228,0.9)'
     g.fillRect(toPx(x) - edgeW / 2, 0, edgeW, c.height)
   }
@@ -73,80 +70,161 @@ function checkerTexture(cols = 8, rows = 2) {
   return tex
 }
 
-// Scatter copies of one geometry down both verges in a single draw call.
-function lineOfProps(geo, mat, { from, to, step, offsets, jitter = 0, y = 0 }) {
+// --- Sweeping -------------------------------------------------------------
+// Every long surface - road, kerbs, barriers - is a strip of quads swept down
+// the centreline, so it follows the corners instead of cutting across them.
+
+function sweepRibbon(track, { from, to, left, right, y = 0 }) {
+  const pos = []
+  const uv = []
+  const idx = []
+  let rows = 0
+
+  for (let z = from; z <= to; z += STEP) {
+    const a = track.placeAt(z, left)
+    const b = track.placeAt(z, right)
+    pos.push(a.x, y, a.z, b.x, y, b.z)
+    uv.push(0, z / TILE_LENGTH, 1, z / TILE_LENGTH)
+    rows++
+  }
+  for (let i = 0; i < rows - 1; i++) {
+    const p = i * 2
+    idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3)
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
+  return geo
+}
+
+// A vertical strip, for barriers and kerb faces.
+function sweepWall(track, { from, to, offset, bottom, top }) {
+  const pos = []
+  const uv = []
+  const idx = []
+  let rows = 0
+
+  for (let z = from; z <= to; z += STEP) {
+    const p = track.placeAt(z, offset)
+    pos.push(p.x, bottom, p.z, p.x, top, p.z)
+    uv.push(z / TILE_LENGTH, 0, z / TILE_LENGTH, 1)
+    rows++
+  }
+  for (let i = 0; i < rows - 1; i++) {
+    const p = i * 2
+    idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3)
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
+  return geo
+}
+
+// Scatter copies of one geometry down the verges, each turned to face along
+// the road at that point.
+function lineOfProps(geo, mat, track, { from, to, step, offsets, jitter = 0, y = 0 }) {
   const slots = []
   for (let z = from; z < to; z += step) {
-    for (const x of offsets) {
-      slots.push([x + (Math.random() - 0.5) * jitter, y, z])
+    for (const lateral of offsets) {
+      slots.push(track.placeAt(z, lateral + (Math.random() - 0.5) * jitter))
     }
   }
+
   const mesh = new THREE.InstancedMesh(geo, mat, slots.length)
   const m = new THREE.Matrix4()
-  slots.forEach(([x, yy, z], i) => m.makeTranslation(x, yy, z) && mesh.setMatrixAt(i, m))
+  const q = new THREE.Quaternion()
+  const up = new THREE.Vector3(0, 1, 0)
+  const scale = new THREE.Vector3(1, 1, 1)
+  const pos = new THREE.Vector3()
+
+  slots.forEach((slot, i) => {
+    pos.set(slot.x, y, slot.z)
+    q.setFromAxisAngle(up, slot.heading)
+    m.compose(pos, q, scale)
+    mesh.setMatrixAt(i, m)
+  })
   mesh.instanceMatrix.needsUpdate = true
   mesh.castShadow = false
   mesh.receiveShadow = false
   return mesh
 }
 
-export function buildWorld(scene, { raceDistance, laneXs }) {
-  // Widen the carriageway so every lane fits with a shoulder either side.
+// A banner or line laid across the road, square to it.
+function acrossRoad(geo, mat, track, z, lane = 0) {
+  const p = track.placeAt(z, lane)
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.position.set(p.x, 0, p.z)
+  mesh.rotation.y = p.heading
+  return mesh
+}
+
+export function buildWorld(scene, { raceDistance, laneXs, track }) {
+  const group = new THREE.Group()
   const span = Math.abs(laneXs[laneXs.length - 1] - laneXs[0])
   const ROAD_HALF_WIDTH = Math.max(MIN_ROAD_HALF_WIDTH, span / 2 + 3.2)
-  const group = new THREE.Group()
-  const length = raceDistance + RUN_IN + RUN_OUT
-  const midZ = raceDistance / 2 - RUN_IN / 2 + RUN_OUT / 2
+  const from = -RUN_IN
+  const to = raceDistance + RUN_OUT
 
-  // --- Ground ------------------------------------------------------------
+  // --- Ground: a wide apron swept with the road, so the verge turns too ---
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(900, length + 600),
+    sweepRibbon(track, { from: from - 200, to: to + 200, left: -420, right: 420, y: -0.02 }),
     new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 1 }),
   )
-  ground.rotation.x = -Math.PI / 2
-  ground.position.set(0, -0.02, midZ)
   ground.receiveShadow = true
   group.add(ground)
 
-  // --- Road --------------------------------------------------------------
+  // --- Road ---
   const tex = roadTexture(laneXs, ROAD_HALF_WIDTH)
-  tex.repeat.set(1, length / TILE_LENGTH)
   const road = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, length),
+    sweepRibbon(track, { from, to, left: -ROAD_HALF_WIDTH, right: ROAD_HALF_WIDTH }),
     new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, metalness: 0.05 }),
   )
-  road.rotation.x = -Math.PI / 2
-  road.position.set(0, 0, midZ)
   road.receiveShadow = true
   group.add(road)
 
   // Kerbs along both edges.
   const kerbMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.8 })
   for (const side of [-1, 1]) {
-    const kerb = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.18, length), kerbMat)
-    kerb.position.set(side * (ROAD_HALF_WIDTH + 0.5), 0.09, midZ)
-    kerb.receiveShadow = true
-    group.add(kerb)
+    const inner = side * (ROAD_HALF_WIDTH + 0.02)
+    const outer = side * (ROAD_HALF_WIDTH + 1.1)
+    const top = new THREE.Mesh(
+      sweepRibbon(track, { from, to, left: inner, right: outer, y: 0.18 }),
+      kerbMat,
+    )
+    top.receiveShadow = true
+    group.add(top)
+    group.add(new THREE.Mesh(sweepWall(track, { from, to, offset: inner, bottom: 0, top: 0.18 }), kerbMat))
   }
 
-  // --- Barriers ----------------------------------------------------------
+  // --- Barriers ---
   const railMat = new THREE.MeshStandardMaterial({
     color: 0x8d94a2,
     metalness: 0.85,
     roughness: 0.42,
+    side: THREE.DoubleSide,
   })
   for (const side of [-1, 1]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, length), railMat)
-    rail.position.set(side * (ROAD_HALF_WIDTH + 1.4), 0.78, midZ)
-    group.add(rail)
+    group.add(
+      new THREE.Mesh(
+        sweepWall(track, { from, to, offset: side * (ROAD_HALF_WIDTH + 1.4), bottom: 0.57, top: 0.99 }),
+        railMat,
+      ),
+    )
   }
   group.add(
     lineOfProps(
       new THREE.BoxGeometry(0.16, 0.9, 0.16),
       new THREE.MeshStandardMaterial({ color: 0x3a3f48, roughness: 0.7, metalness: 0.4 }),
+      track,
       {
-        from: -RUN_IN,
-        to: raceDistance + RUN_OUT,
+        from,
+        to,
         step: 9,
         offsets: [-(ROAD_HALF_WIDTH + 1.4), ROAD_HALF_WIDTH + 1.4],
         y: 0.45,
@@ -154,10 +232,7 @@ export function buildWorld(scene, { raceDistance, laneXs }) {
     ),
   )
 
-  // --- Light rigs --------------------------------------------------------
-  // Pole, arm reaching over the carriageway, dark housing, and a small
-  // emissive panel on its underside. A bare glowing box here reads as a white
-  // slab when you pass right under one.
+  // --- Light rigs ---
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 0.6, metalness: 0.5 })
   const housingMat = new THREE.MeshStandardMaterial({ color: 0x1b1e25, roughness: 0.55, metalness: 0.6 })
   const lampMat = new THREE.MeshStandardMaterial({
@@ -168,101 +243,70 @@ export function buildWorld(scene, { raceDistance, laneXs }) {
   })
 
   const poleX = ROAD_HALF_WIDTH + 2.6
-  const rigSpan = { from: -RUN_IN, to: raceDistance + RUN_OUT, step: 46 }
+  const rig = { from, to, step: 46 }
   const mirrored = (inset) => [-(poleX - inset), poleX - inset]
 
-  group.add(
-    lineOfProps(new THREE.BoxGeometry(0.26, 9, 0.26), poleMat, {
-      ...rigSpan,
-      offsets: mirrored(0),
-      y: 4.5,
-    }),
-  )
-  group.add(
-    lineOfProps(new THREE.BoxGeometry(2.8, 0.16, 0.16), poleMat, {
-      ...rigSpan,
-      offsets: mirrored(1.4),
-      y: 8.72,
-    }),
-  )
-  group.add(
-    lineOfProps(new THREE.BoxGeometry(1.15, 0.24, 0.52), housingMat, {
-      ...rigSpan,
-      offsets: mirrored(2.7),
-      y: 8.52,
-    }),
-  )
-  group.add(
-    lineOfProps(new THREE.BoxGeometry(0.92, 0.05, 0.38), lampMat, {
-      ...rigSpan,
-      offsets: mirrored(2.7),
-      y: 8.38,
-    }),
-  )
+  group.add(lineOfProps(new THREE.BoxGeometry(0.26, 9, 0.26), poleMat, track, { ...rig, offsets: mirrored(0), y: 4.5 }))
+  group.add(lineOfProps(new THREE.BoxGeometry(2.8, 0.16, 0.16), poleMat, track, { ...rig, offsets: mirrored(1.4), y: 8.72 }))
+  group.add(lineOfProps(new THREE.BoxGeometry(1.15, 0.24, 0.52), housingMat, track, { ...rig, offsets: mirrored(2.7), y: 8.52 }))
+  group.add(lineOfProps(new THREE.BoxGeometry(0.92, 0.05, 0.38), lampMat, track, { ...rig, offsets: mirrored(2.7), y: 8.38 }))
 
-  // --- Verge scenery: pylons near, blocky skyline far --------------------
+  // --- Verge cones ---
   group.add(
     lineOfProps(
       new THREE.ConeGeometry(0.28, 0.72, 8),
       new THREE.MeshStandardMaterial({ color: 0xd9541f, roughness: 0.7 }),
+      track,
       {
-        from: -RUN_IN,
-        to: raceDistance + RUN_OUT,
+        from,
+        to,
         step: 23,
         offsets: [-(ROAD_HALF_WIDTH + 0.1), ROAD_HALF_WIDTH + 0.1],
         y: 0.36,
       },
     ),
   )
-  group.add(buildSkyline({ from: -RUN_IN, to: raceDistance + RUN_OUT }))
 
-  // --- Start and finish --------------------------------------------------
-  const stripeMat = new THREE.MeshStandardMaterial({
-    map: checkerTexture(16, 2),
-    roughness: 0.7,
-  })
-  const startLine = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, 2), stripeMat)
-  startLine.rotation.x = -Math.PI / 2
-  startLine.position.set(0, 0.01, 0)
-  group.add(startLine)
+  group.add(buildSkyline({ from, to, track }))
 
-  const finishLine = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, 3),
-    stripeMat.clone(),
-  )
-  finishLine.rotation.x = -Math.PI / 2
-  finishLine.position.set(0, 0.012, raceDistance)
-  group.add(finishLine)
+  // --- Start and finish ---
+  const stripeMat = new THREE.MeshStandardMaterial({ map: checkerTexture(16, 2), roughness: 0.7 })
+  const lineGeo = new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, 2).rotateX(-Math.PI / 2)
+  const start = acrossRoad(lineGeo, stripeMat, track, 0)
+  start.position.y = 0.01
+  group.add(start)
 
-  group.add(buildGate(raceDistance, ROAD_HALF_WIDTH))
+  const finishGeo = new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2, 3).rotateX(-Math.PI / 2)
+  const finish = acrossRoad(finishGeo, stripeMat.clone(), track, raceDistance)
+  finish.position.y = 0.012
+  group.add(finish)
+
+  group.add(buildGate(track, raceDistance, ROAD_HALF_WIDTH))
 
   scene.add(group)
   return group
 }
 
-function buildGate(z, ROAD_HALF_WIDTH) {
+function buildGate(track, z, halfWidth) {
   const gate = new THREE.Group()
-  const pillarMat = new THREE.MeshStandardMaterial({
-    color: 0x191c23,
-    metalness: 0.6,
-    roughness: 0.45,
-  })
+  const at = track.placeAt(z, 0)
+  gate.position.set(at.x, 0, at.z)
+  gate.rotation.y = at.heading
+
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x191c23, metalness: 0.6, roughness: 0.45 })
   for (const side of [-1, 1]) {
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 11, 1.3), pillarMat)
-    pillar.position.set(side * (ROAD_HALF_WIDTH + 1.2), 5.5, z)
+    pillar.position.set(side * (halfWidth + 1.2), 5.5, 0)
     pillar.castShadow = true
     gate.add(pillar)
   }
 
-  const beam = new THREE.Mesh(
-    new THREE.BoxGeometry(ROAD_HALF_WIDTH * 2 + 4, 1.9, 1.1),
-    pillarMat,
-  )
-  beam.position.set(0, 10.4, z)
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(halfWidth * 2 + 4, 1.9, 1.1), pillarMat)
+  beam.position.set(0, 10.4, 0)
   gate.add(beam)
 
   const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROAD_HALF_WIDTH * 2 + 3.4, 2.4),
+    new THREE.PlaneGeometry(halfWidth * 2 + 3.4, 2.4),
     new THREE.MeshStandardMaterial({
       map: checkerTexture(20, 2),
       emissive: 0xffffff,
@@ -271,7 +315,7 @@ function buildGate(z, ROAD_HALF_WIDTH) {
       roughness: 0.6,
     }),
   )
-  banner.position.set(0, 8.4, z - 0.02)
+  banner.position.set(0, 8.4, -0.02)
   gate.add(banner)
 
   return gate

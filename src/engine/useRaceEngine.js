@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getDifficulty } from '../data/difficulty.js'
+import { getDifficulty, levelToStumbleRate, levelToWpm, levelToWpmRange } from '../data/difficulty.js'
 import { buildPassage, pickSentence } from '../data/textBank.js'
 import { PLAYER_ACCENT } from '../data/botNames.js'
 import { createBots, paceMultiplier } from './bots.js'
@@ -65,16 +65,20 @@ export function useRaceEngine() {
     timers.current = []
   }
 
-  const start = useCallback(({ difficultyId, botCount }) => {
+  const start = useCallback(({ difficultyId, botCount, botLevel, raceMeters }) => {
     const difficulty = getDifficulty(difficultyId)
-    // Distance is fixed up front; the text simply keeps coming until the car
-    // crosses the line.
-    const raceDistance = difficulty.raceChars * METERS_PER_CHAR
+    // Distance is fixed up front by the length slider; the text simply keeps
+    // coming until the car crosses the line.
+    const raceDistance = raceMeters
     const opening = buildPassage(difficulty.pool, OPENING_CHARS)
-    const midWpm = (difficulty.botWpm[0] + difficulty.botWpm[1]) / 2
-    const estimatedSeconds = raceDistance / wpmToMps(midWpm)
 
-    const bots = createBots(difficulty, botCount, estimatedSeconds)
+    // Opponent speed comes from the 1-100 dial, not from the text tier.
+    const opponents = {
+      botWpm: levelToWpmRange(botLevel),
+      stumbleRate: levelToStumbleRate(botLevel),
+    }
+    const estimatedSeconds = raceDistance / wpmToMps(levelToWpm(botLevel))
+    const bots = createBots(opponents, botCount, estimatedSeconds)
     const field = botCount + 1
     // Put the player near the middle of the grid so the chase camera has
     // traffic on both sides.
@@ -92,6 +96,7 @@ export function useRaceEngine() {
 
     st.current = {
       difficulty,
+      botLevel,
       target: opening.text,
       lastSentence: opening.lastIndex,
       raceDistance,
@@ -121,7 +126,7 @@ export function useRaceEngine() {
     }
 
     clearTimers()
-    setConfig({ difficultyId, botCount })
+    setConfig({ difficultyId, botCount, botLevel, raceMeters })
     setTarget(opening.text)
     setTyped('')
     setResults(null)

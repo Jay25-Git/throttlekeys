@@ -106,10 +106,10 @@ export default class RearMirror {
   }
 
   // Render the view behind the car into the offscreen target.
-  renderView(scene, { lane, distance, height = 1.0 }) {
+  renderView(scene, { at, back, height = 1.0 }) {
     if (!this.enabled) return
-    this.camera.position.set(lane, height, distance - 0.4)
-    this.lookTarget.set(lane, height * 0.78, distance - 60)
+    this.camera.position.set(at.x, height, at.z)
+    this.lookTarget.set(back.x, height * 0.78, back.z)
     this.camera.lookAt(this.lookTarget)
 
     const prevTarget = this.renderer.getRenderTarget()

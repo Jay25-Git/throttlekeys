@@ -66,6 +66,15 @@ export default function Terms() {
         game. Nothing here limits liability that cannot be limited by law.
       </p>
 
+      <h3>Advertising</h3>
+      <p>
+        The site is funded by adverts served through Google AdSense. We do not
+        choose, write or endorse the adverts that appear, and we are not
+        responsible for the goods, services or claims of the advertisers. Do
+        not attempt to click adverts artificially, script clicks, or otherwise
+        interfere with how they are served.
+      </p>
+
       <h3>Links</h3>
       <p>
         Where the site links elsewhere, we are not responsible for the content

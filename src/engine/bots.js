@@ -30,8 +30,10 @@ const MOOD_DRIFT = 0.19
 const STUMBLE_FACTOR = 0.3
 const THINK_FACTOR = 0.12
 
-export function createBots(difficulty, count, raceSeconds) {
-  const [minWpm, maxWpm] = difficulty.botWpm
+// `field` is { botWpm: [min, max], stumbleRate } derived from the 1-100
+// opponent level, so the text tier no longer decides how fast anyone is.
+export function createBots(field, count, raceSeconds) {
+  const [minWpm, maxWpm] = field.botWpm
   const midWpm = (minWpm + maxWpm) / 2
   const horizon = Math.max(raceSeconds * 1.9, 30)
 
@@ -56,7 +58,7 @@ export function createBots(difficulty, count, raceSeconds) {
         { freq: rand(0.3, 0.55), phase: rand(0, Math.PI * 2), amp: 0.045 },
         { freq: rand(0.8, 1.4), phase: rand(0, Math.PI * 2), amp: 0.025 },
       ],
-      pauses: schedulePauses(difficulty.stumbleRate, horizon),
+      pauses: schedulePauses(field.stumbleRate, horizon),
     }
 
     // All of that costs time, which would leave every bot slower than its tier

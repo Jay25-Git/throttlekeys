@@ -31,6 +31,16 @@ check('url is deep-linkable', p.url().endsWith('#/privacy'), p.url())
 check('title', (await p.locator('.legal__title').innerText()) === 'Privacy policy')
 check('mentions no tracking', (await p.locator('.legal').innerText()).toLowerCase().includes('no account'))
 check('contact email on page', (await p.locator('.legal a[href^="mailto:"]').count()) > 0)
+
+// The page loads AdSense, so the policy must say so. These two must never
+// drift apart.
+const privacy = await p.locator('.legal').innerText()
+const adsLoaded = await p.evaluate(() =>
+  [...document.querySelectorAll('script[src]')].some((s) => s.src.includes('adsbygoogle')),
+)
+check('AdSense script is on the page', adsLoaded)
+check('policy discloses the ad cookies', privacy.toLowerCase().includes('cookie') && privacy.includes('AdSense'))
+check('policy does not claim to be cookie-free', !privacy.includes('No cookies are set by the game'))
 check('game is hidden', (await p.locator('.menu').count()) === 0)
 await p.screenshot({ path: 'shots/legal-privacy.png', fullPage: true })
 
@@ -41,6 +51,7 @@ check('url is deep-linkable', p.url().endsWith('#/terms'), p.url())
 check('title', (await p.locator('.legal__title').innerText()) === 'Terms & conditions')
 const terms = await p.locator('.legal').innerText()
 check('carries the trademark disclaimer', terms.includes('not affiliated with'))
+check('discloses advertising', terms.toLowerCase().includes('adsense'))
 await p.screenshot({ path: 'shots/legal-terms.png', fullPage: true })
 
 console.log('\n== Navigation ==')

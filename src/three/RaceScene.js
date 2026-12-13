@@ -13,15 +13,21 @@ import { SCENERY_LAYER } from './skyline.js'
 import { buildCar, disposeCar, updateCar } from './buildCar.js'
 import { buildWorld, disposeWorld } from './buildWorld.js'
 import RearMirror from './mirror.js'
+import { createTrack } from './track.js'
 
 const BASE_FOV = 62
 const MAX_FOV = 80
 // Speed at which the camera effects are at full strength.
 const FAST = 60 // m/s, about 215 km/h
 const COCKPIT_FOV = 72
-// Just outside the windscreen, level with the scuttle: you look along your own
-// bonnet rather than out from behind the glass.
-const BONNET_EYE = { y: 0.88, z: 1.05 }
+// Mounted above the scuttle and behind the bonnet's high point, looking down
+// over the nose. Sitting at scuttle height cut the near plane into the
+// bodywork; sitting too far forward left no bonnet in frame at all. From here
+// the only things on screen are your own nose and the road.
+const BONNET_EYE = { y: 1.12, z: 0.95 }
+// Aim at a near point so the camera actually pitches down; aiming 40 metres
+// out is geometrically level and pushes the bonnet off the bottom of frame.
+const BONNET_AIM = { ahead: 20, y: 0.35 }
 
 export default class RaceScene {
   constructor(canvas) {
@@ -58,6 +64,7 @@ export default class RaceScene {
     this.state = null
     this.world = null
     this.birds = null
+    this.track = null
     this.cars = new Map()
     this.prevSpeeds = new Map()
     this.lastTime = performance.now()
@@ -90,7 +97,13 @@ export default class RaceScene {
 
     const steps = [
       ['Laying the road', () => {
-        this.world = buildWorld(this.scene, { raceDistance: state.raceDistance, laneXs })
+        this.track = createTrack({ raceDistance: state.raceDistance })
+        state.track = this.track
+        this.world = buildWorld(this.scene, {
+          raceDistance: state.raceDistance,
+          laneXs,
+          track: this.track,
+        })
       }],
       ['Raising the skyline', () => {
         this.birds = new Birds(this.scene, { raceDistance: state.raceDistance })
@@ -107,8 +120,10 @@ export default class RaceScene {
       ]),
       ['Warming up', () => {
         const p = state.player
-        this.camPos.set(p.lane, 2.6, -9)
-        this.camLook.set(p.lane * 0.6, 1.1, 12)
+        const behind = this.track.placeAt(-9, p.lane)
+        const ahead = this.track.placeAt(12, p.lane * 0.6)
+        this.camPos.set(behind.x, 2.6, behind.z)
+        this.camLook.set(ahead.x, 1.1, ahead.z)
         this.camera.position.copy(this.camPos)
         this.camera.lookAt(this.camLook)
         // Compiling now means the first frame of the race does not stutter.
@@ -150,6 +165,7 @@ export default class RaceScene {
       disposeWorld(this.world)
       this.world = null
     }
+    this.track = null
     if (this.birds) {
       this.birds.dispose()
       this.birds = null
@@ -170,7 +186,9 @@ export default class RaceScene {
     for (const racer of racers) {
       const car = this.cars.get(racer.id)
       if (!car) continue
-      car.position.set(racer.lane, 0, racer.distance)
+      const at = this.track.placeAt(racer.distance, racer.lane)
+      car.position.set(at.x, 0, at.z)
+      car.rotation.y = at.heading
 
       const prev = this.prevSpeeds.get(racer.id) ?? 0
       const accel = dt > 0 ? (racer.speed - prev) / dt : 0
@@ -179,6 +197,7 @@ export default class RaceScene {
       // Squat under power, dive when lifting off.
       const pitch = THREE.MathUtils.clamp(-accel * 0.0035, -0.035, 0.035)
       car.rotation.x += (pitch - car.rotation.x) * Math.min(1, dt * 6)
+      car.rotation.order = 'YXZ'
 
       updateCar(car, { speed: racer.speed, dt, braking: accel < -2 })
     }
@@ -191,9 +210,9 @@ export default class RaceScene {
     // The mirror pass has to happen before the main render, since both write
     // to the same renderer.
     this.mirror.renderView(this.scene, {
-      lane: state.player.lane,
-      distance: state.player.distance,
-      height: this.cameraMode === 'cockpit' ? 1.1 : 1.3,
+      at: this.track.placeAt(state.player.distance - 0.4, state.player.lane),
+      back: this.track.placeAt(state.player.distance - 60, state.player.lane),
+      height: this.cameraMode === 'cockpit' ? 1.2 : 1.3,
     })
     this.renderer.render(this.scene, this.camera)
     this.mirror.draw()
@@ -213,8 +232,10 @@ export default class RaceScene {
     const back = (phase === 'racing' ? 5.9 : 5.6) + fast * 2.1
     const height = 2.45 + fast * 0.45
 
-    const targetPos = new THREE.Vector3(p.lane, height, p.distance - back)
-    const targetLook = new THREE.Vector3(p.lane * 0.55, 0.82, p.distance + 14 + fast * 10)
+    const behind = this.track.placeAt(p.distance - back, p.lane)
+    const ahead = this.track.placeAt(p.distance + 14 + fast * 10, p.lane * 0.55)
+    const targetPos = new THREE.Vector3(behind.x, height, behind.z)
+    const targetLook = new THREE.Vector3(ahead.x, 0.82, ahead.z)
 
     // Follow with a little lag so the car breathes inside the frame.
     const follow = 1 - Math.exp(-dt * 7)
@@ -244,12 +265,15 @@ export default class RaceScene {
     const bob = Math.sin(t * 9) * 0.005 * fast + Math.sin(t * 5.3) * 0.004 * fast
     const shake = fast * fast * 0.014
 
+    const nose = this.track.placeAt(p.distance + BONNET_EYE.z, p.lane)
+    const ahead = this.track.placeAt(p.distance + BONNET_AIM.ahead, p.lane)
+
     this.camPos.set(
-      p.lane + (Math.random() - 0.5) * shake,
+      nose.x + (Math.random() - 0.5) * shake,
       BONNET_EYE.y + bob + (Math.random() - 0.5) * shake,
-      p.distance + BONNET_EYE.z,
+      nose.z,
     )
-    this.camLook.set(p.lane, BONNET_EYE.y - 0.14, p.distance + 40)
+    this.camLook.set(ahead.x, BONNET_AIM.y, ahead.z)
 
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(this.camLook)
@@ -265,20 +289,21 @@ export default class RaceScene {
   // Keep the shadow frustum travelling with the player; otherwise shadows
   // vanish a few hundred metres into the race.
   updateShadowFocus(state) {
-    const z = state.player.distance
+    const p = state.player
+    const here = this.track.placeAt(p.distance, p.lane)
     const { key } = this.lights
-    key.position.set(state.player.lane - 18, 26, z - 12)
-    key.target.position.set(state.player.lane, 0, z + 6)
+    key.position.set(here.x - 18, 26, here.z - 12)
+    key.target.position.set(here.x, 0, here.z + 6)
     key.target.updateMatrixWorld()
 
     // Rim light tracks the sun, which sits low down the road ahead.
     const { rim } = this.lights
     rim.position.set(
-      state.player.lane + SUN_DIRECTION.x * 60,
+      here.x + SUN_DIRECTION.x * 60,
       SUN_DIRECTION.y * 60 + 8,
-      z + SUN_DIRECTION.z * 60,
+      here.z + SUN_DIRECTION.z * 60,
     )
-    rim.target.position.set(state.player.lane, 0.8, z)
+    rim.target.position.set(here.x, 0.8, here.z)
     rim.target.updateMatrixWorld()
   }
 
