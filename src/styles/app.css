@@ -14,9 +14,15 @@
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
+  min-height: 100vh;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 3rem;
+  padding: 1.5rem 1.25rem 2rem;
+}
+
+/* Pushes the footer to the bottom on short pages like the menu. */
+.shell__main {
+  flex: 1;
 }
 
 .shell__header {
@@ -30,6 +36,8 @@
   font-size: 1.6rem;
   font-weight: 800;
   letter-spacing: -0.03em;
+  color: var(--ink);
+  text-decoration: none;
 }
 
 .shell__logo span {

@@ -168,6 +168,19 @@ src/
 Dependencies: React and three.js. The scene builds before the countdown starts,
 so the lights never go out on a frozen frame.
 
+## Pages and credits
+
+The footer carries **Privacy policy**, **Terms & conditions** and **Contact
+us**. The two legal pages are hash routes (`#/privacy`, `#/terms`) so they are
+linkable and bookmarkable and the browser back button works, without pulling in
+a routing library for two static pages.
+
+The privacy policy says the game collects nothing, and that is checkable: there
+is no `localStorage`, no cookie, no `fetch`, and no third-party script anywhere
+in `src/`. The only runtime dependencies are React and three.js, both bundled.
+
+Made by [Nokto](https://www.nokto.in) · <throttlekeysgame@gmail.com>
+
 ## Tests
 
 `verify.mjs` drives a real browser through two full races — grid, countdown,
@@ -177,6 +190,13 @@ race, results, chart, and an eleven-car god-tier grid a 70 wpm typist must lose:
 ```bash
 npm run dev            # in one terminal
 node verify.mjs        # in another
+```
+
+`legal.mjs` checks the footer, both legal pages, deep links and the back
+button:
+
+```bash
+node legal.mjs
 ```
 
 `shoot.mjs` grabs frames of the 3D view (`TIER=Hard BOTS=10 node shoot.mjs`).

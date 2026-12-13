@@ -8,6 +8,9 @@ import TypingBox from './components/TypingBox.jsx'
 import LoadingOverlay from './components/LoadingOverlay.jsx'
 import StartGate from './components/StartGate.jsx'
 import Results from './components/Results.jsx'
+import SiteFooter from './components/SiteFooter.jsx'
+import PrivacyPolicy from './components/PrivacyPolicy.jsx'
+import Terms from './components/Terms.jsx'
 import './styles/app.css'
 
 const ON_TRACK = ['loading', 'ready', 'countdown', 'racing']
@@ -20,6 +23,7 @@ export default function App() {
 
   const [cameraMode, setCameraMode] = useState('chase')
   const [mirror, setMirror] = useState(false)
+  const route = useHashRoute()
 
   // F5 and F2 are browser shortcuts, so they have to be claimed explicitly.
   useEffect(() => {
@@ -89,24 +93,50 @@ export default function App() {
       {!onTrack && (
         <div className="shell">
           <header className="shell__header">
-            <h1 className="shell__logo">
+            <a className="shell__logo" href="#/">
               Throttle<span>Keys</span>
-            </h1>
+            </a>
             <button className="btn btn--ghost" onClick={fullscreen.toggle}>
               {fullscreen.active ? 'Exit fullscreen' : 'Fullscreen'}
             </button>
           </header>
 
           <main className="shell__main">
-            {phase === 'menu' && <Menu onPlay={race.start} initial={race.config} />}
-            {phase === 'results' && (
-              <Results results={race.results} onReplay={race.replay} onMenu={reset} />
+            {route === '/privacy' ? (
+              <PrivacyPolicy />
+            ) : route === '/terms' ? (
+              <Terms />
+            ) : (
+              <>
+                {phase === 'menu' && <Menu onPlay={race.start} initial={race.config} />}
+                {phase === 'results' && (
+                  <Results results={race.results} onReplay={race.replay} onMenu={reset} />
+                )}
+              </>
             )}
           </main>
+
+          <SiteFooter />
         </div>
       )}
     </div>
   )
+}
+
+// A two-line router. The legal pages are real URLs so they can be linked and
+// bookmarked, and the browser back button works, without pulling in a routing
+// library for two static pages.
+function useHashRoute() {
+  const read = () => window.location.hash.replace(/^#/, '') || '/'
+  const [route, setRoute] = useState(read)
+
+  useEffect(() => {
+    const onChange = () => setRoute(read())
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
+
+  return route
 }
 
 function useFullscreen() {

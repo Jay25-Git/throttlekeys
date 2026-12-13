@@ -1,0 +1,125 @@
+/* ---- Site footer ---- */
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1.25rem;
+  margin-top: 2rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--grid);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.site-footer a {
+  color: var(--ink-2);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.site-footer a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--series-1);
+}
+
+.site-footer__made a {
+  color: var(--series-1);
+  font-weight: 600;
+}
+
+.site-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.1rem;
+}
+
+.site-footer__copy {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .site-footer {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+/* ---- Privacy / terms pages ---- */
+.legal {
+  max-width: 68ch;
+  margin: 0 auto;
+  color: var(--ink-2);
+  line-height: 1.65;
+}
+
+.legal__back {
+  display: inline-block;
+  margin-bottom: 1.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.legal__back:hover {
+  color: var(--ink);
+}
+
+.legal__title {
+  font-size: clamp(1.7rem, 4vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.legal__updated {
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.legal__lede {
+  margin-top: 1.5rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--series-1);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.legal__body h3 {
+  margin-top: 1.9rem;
+  margin-bottom: 0.4rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.legal__body p {
+  margin-bottom: 0.9rem;
+}
+
+.legal__body ul {
+  list-style: disc;
+  padding-left: 1.3rem;
+  margin-bottom: 0.9rem;
+}
+
+.legal__body li {
+  margin-bottom: 0.4rem;
+}
+
+.legal__body a {
+  color: var(--series-1);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(57, 135, 229, 0.4);
+}
+
+.legal__body a:hover {
+  border-bottom-color: var(--series-1);
+}
