@@ -1,0 +1,119 @@
+.mistakes {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+}
+
+.mistakes__title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+
+.mistakes__count {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--status-critical);
+}
+
+.mistakes__clean {
+  color: var(--status-good);
+  font-weight: 600;
+}
+
+.mistakes__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.miss {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.5rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.miss__label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.miss__typed,
+.miss__want {
+  font-family: var(--mono);
+  font-size: 1rem;
+  white-space: pre;
+}
+
+.miss__want {
+  color: var(--ok);
+}
+
+.miss__ch {
+  color: var(--ink-2);
+}
+
+.miss__ch--bad {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-radius: 3px;
+  text-decoration: underline wavy var(--status-critical) 1px;
+  text-underline-offset: 3px;
+}
+
+.miss__arrow {
+  color: var(--muted);
+}
+
+/* Most-missed keys */
+.keys {
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--grid);
+}
+
+.keys__title {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+.keys__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.keys__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.keys__item kbd {
+  font-size: 0.85rem;
+  color: var(--bad);
+  background: transparent;
+  border: 0;
+}

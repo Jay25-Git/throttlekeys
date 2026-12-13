@@ -1,0 +1,171 @@
+.chart {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem 0.75rem;
+}
+
+.chart__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.chart__title {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.chart__note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.chart__swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.chart__swatch--err {
+  background: var(--status-critical);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.chart__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart__grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+
+.chart__axis {
+  stroke: #383835;
+  stroke-width: 1;
+}
+
+.chart__tick {
+  fill: var(--muted);
+  font-size: 11px;
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__line {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart__area {
+  fill: color-mix(in srgb, var(--series-1) 14%, transparent);
+  stroke: none;
+}
+
+/* 2px surface ring keeps overlapping markers legible */
+.chart__err {
+  fill: var(--status-critical);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart__peak circle {
+  fill: var(--series-1);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart__peak text {
+  fill: var(--ink-2);
+  font-size: 11px;
+  font-family: var(--font);
+  font-weight: 600;
+}
+
+.chart__crosshair {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.chart__dot {
+  fill: var(--series-1);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart__tooltip {
+  position: absolute;
+  top: 2.6rem;
+  transform: translateX(-50%);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+
+.chart__tooltip strong {
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__empty {
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 0.5rem 0 0.75rem;
+}
+
+.chart__table {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
+.chart__table summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 0.3rem 0;
+}
+
+.chart__table table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.4rem;
+  max-height: 14rem;
+  display: block;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__table th,
+.chart__table td {
+  text-align: left;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--grid);
+}
+
+.chart__table th {
+  color: var(--muted);
+  font-weight: 600;
+}

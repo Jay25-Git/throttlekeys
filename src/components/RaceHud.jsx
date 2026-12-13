@@ -1,0 +1,94 @@
+import { formatTime, ordinal } from '../engine/stats.js'
+
+const MAX_DIAL_KMH = 320
+const DIAL_SWEEP = 240 // degrees of travel on the speedometer
+
+export default function RaceHud({ hud, cameraMode, mirror }) {
+  if (!hud) return null
+  const dial = Math.min(hud.kmh / MAX_DIAL_KMH, 1)
+
+  return (
+    <>
+      <div className="hud hud--left">
+        <Speedo kmh={hud.kmh} dial={dial} stalled={hud.stalled} />
+        <div className="hud__pills">
+          <Pill label="wpm" value={hud.wpm} />
+          <Pill label="accuracy" value={`${hud.accuracy}%`} />
+          <Pill label="time" value={formatTime(hud.elapsedMs)} />
+        </div>
+      </div>
+
+      <div className="hud hud--right">
+        <div className="position">
+          <span className="position__place">{ordinal(hud.place)}</span>
+          <span className="position__of">of {hud.fieldSize}</span>
+        </div>
+
+        <p className="viewkeys">
+          <kbd>F5</kbd> {cameraMode === 'cockpit' ? 'cockpit' : 'chase'} &middot;{' '}
+          <kbd>F2</kbd> mirror {mirror ? 'on' : 'off'}
+        </p>
+
+        <ol className="board">
+          {hud.board.map((r) => (
+            <li
+              key={r.id}
+              className={`board__row ${r.isPlayer ? 'board__row--you' : ''}`}
+              style={{ '--accent': r.accent }}
+            >
+              <span className="board__place">{r.place}</span>
+              <span className="board__dot" aria-hidden="true" />
+              <span className="board__name">{r.name}</span>
+              <span className="board__bar" aria-hidden="true">
+                <i style={{ width: `${r.progress * 100}%` }} />
+              </span>
+              <span className="board__pct">{Math.round(r.progress * 100)}%</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </>
+  )
+}
+
+function Speedo({ kmh, dial, stalled }) {
+  // 2px stroke on a 100-unit arc; the sweep is drawn with a dash offset.
+  const R = 42
+  const circumference = 2 * Math.PI * R
+  const visible = (DIAL_SWEEP / 360) * circumference
+
+  return (
+    <div className={`speedo ${stalled ? 'speedo--stalled' : ''}`}>
+      <svg viewBox="0 0 110 110" className="speedo__svg" aria-hidden="true">
+        <g transform="rotate(150 55 55)">
+          <circle
+            className="speedo__track"
+            cx="55"
+            cy="55"
+            r={R}
+            strokeDasharray={`${visible} ${circumference}`}
+          />
+          <circle
+            className="speedo__fill"
+            cx="55"
+            cy="55"
+            r={R}
+            strokeDasharray={`${visible * dial} ${circumference}`}
+          />
+        </g>
+      </svg>
+      <div className="speedo__read">
+        <strong>{kmh}</strong>
+        <span>km/h</span>
+      </div>
+      {stalled && <p className="speedo__hint">Type to accelerate</p>}
+    </div>
+  )
+}
+
+const Pill = ({ label, value }) => (
+  <div className="pill">
+    <span className="pill__value">{value}</span>
+    <span className="pill__label">{label}</span>
+  </div>
+)

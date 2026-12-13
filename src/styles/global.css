@@ -1,0 +1,129 @@
+:root {
+  color-scheme: dark;
+
+  /* Surfaces & ink */
+  --bg: #0d0d0d;
+  --surface: #15151a;
+  --surface-2: #1d1d23;
+  --asphalt: #212128;
+  --ink: #ffffff;
+  --ink-2: #c3c2b7;
+  --muted: #898781;
+  --hairline: rgba(255, 255, 255, 0.1);
+  --grid: #2c2c2a;
+
+  /* Chart roles — validated against --surface for dark (see dataviz) */
+  --series-1: #3987e5;
+  --status-critical: #d03b3b;
+  --status-good: #0ca30c;
+
+  /* Typing states */
+  --ok: #4ade80;
+  --bad: #f87171;
+  --bad-bg: rgba(208, 59, 59, 0.28);
+
+  --radius: 14px;
+  --font: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, 'SF Mono', Menlo,
+    Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 50% -10%, #1b1b24 0%, transparent 60%),
+    var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+kbd {
+  font-family: var(--mono);
+  font-size: 0.75em;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 5px;
+  padding: 0.1em 0.4em;
+}
+
+/* Buttons */
+.btn {
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  padding: 0.65rem 1.1rem;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn:hover {
+  background: #26262e;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 2px;
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.btn--play {
+  background: linear-gradient(180deg, #4b95ec, #2a6fc4);
+  border-color: transparent;
+  font-size: 1.05rem;
+  padding: 0.85rem 2.6rem;
+  letter-spacing: 0.02em;
+}
+
+.btn--play:hover {
+  background: linear-gradient(180deg, #5ba1f0, #3179cf);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
