@@ -79,6 +79,11 @@ const startRace = async (tier, bots, { level = 30, metres = 1200 } = {}) => {
 
 await page.goto(URL, { waitUntil: 'networkidle' })
 
+// Answer the cookie banner so it cannot sit over the controls.
+if (await page.locator('.consent').count()) {
+  await page.locator('.consent__btn', { hasText: 'Reject' }).click()
+}
+
 log('\n== Menu ==')
 check('6 difficulty cards', (await page.locator('.tier').count()) === 6)
 check('default 3 opponents', (await page.locator('.stepper__value strong').innerText()) === '3')
@@ -93,11 +98,12 @@ log('\n== Loading, grid and countdown ==')
 await tap('Fewer opponents', 12)
 await tap('More opponents', 1) // 3 opponents, 4 cars
 check('two drag sliders on the menu', (await page.locator('.slider__input').count()) === 2)
-// Level 10 is about 34 wpm. This run spends ~15s deliberately idle on
-// diagnostics, so the opponents have to be genuinely gentle to still lose.
-await page.locator('.slider__input').nth(0).fill('10')
+// Level 5 is about 23 wpm. This run spends ~15s deliberately idle on
+// diagnostics, so at level 10 (~34 wpm) the result was a coin flip. The
+// check is only meaningful if winning is unambiguous.
+await page.locator('.slider__input').nth(0).fill('5')
 await page.locator('.slider__input').nth(1).fill('900') // short race
-check('level readout updates', (await page.locator('.slider__readout').first().innerText()) === 'Level 10')
+check('level readout updates', (await page.locator('.slider__readout').first().innerText()) === 'Level 5')
 check('length readout updates', (await page.locator('.slider__readout').nth(1).innerText()) === '0.9 km')
 await page.locator('.tier', { hasText: 'Easy' }).click()
 // The sampler has to be armed before Play: the track can finish building in
@@ -146,6 +152,7 @@ for (let i = 0; i < 12; i++) {
   if (!(await page.locator('.countdown').count())) break
 }
 check('full 3-2-1-GO plays', ['3', '2', '1', 'GO'].every((v) => seen.has(v)), [...seen].join(','))
+await page.waitForSelector('.board__row', { timeout: 20000 })
 check('4 cars on the leaderboard', (await page.locator('.board__row').count()) === 4)
 
 log('\n== Bots settle in rather than launching ==')
@@ -266,7 +273,7 @@ const stat = (n) => page.locator(`.statgrid .stat:nth-child(${n}) .stat__value`)
 const net = Number(await page.locator('.stat--hero .stat__value').innerText())
 const topSpeed = Number(await stat(4))
 log(`  place=${place} net=${net} wpm, top speed=${topSpeed} km/h`)
-check('placed 1st against level 10 bots', place === '1st', `got ${place}`)
+check('placed 1st against level 5 bots', place === '1st', `got ${place}`)
 check('net wpm is sane', net > 20 && net < 400)
 check('top speed recorded', topSpeed > 80, `${topSpeed} km/h`)
 // 900 m of road at five metres a character is about 180 characters.
@@ -292,6 +299,7 @@ log('\n== Eleven cars, level 95 opponents ==')
 await page.locator('.btn--ghost', { hasText: 'Change settings' }).click()
 await page.waitForSelector('.menu')
 await startRace('God', 10, { level: 95, metres: 1600 })
+await page.waitForSelector('.board__row', { timeout: 20000 })
 check('11 cars on the leaderboard', (await page.locator('.board__row').count()) === 11)
 
 const godPassage = await passageText()

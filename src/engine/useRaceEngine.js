@@ -130,7 +130,7 @@ export function useRaceEngine() {
     setTarget(opening.text)
     setTyped('')
     setResults(null)
-    setHud(emptyHud(field))
+    setHud(readHud(st.current, performance.now()))
     setCountdown(null)
     setLoad({ progress: 0, label: 'Building the track' })
     loadStartedAt.current = performance.now()
@@ -373,17 +373,6 @@ function pushSample(s, t) {
     cumWpm: t > 0 ? Math.round(s.player.chars / 5 / (t / 60000)) : 0,
   })
 }
-
-const emptyHud = (fieldSize) => ({
-  kmh: 0,
-  wpm: 0,
-  accuracy: 100,
-  elapsedMs: 0,
-  progress: 0,
-  place: 1,
-  fieldSize,
-  board: [],
-})
 
 function readHud(s, now) {
   const { player } = s

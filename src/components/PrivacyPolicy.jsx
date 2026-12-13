@@ -1,16 +1,18 @@
 import LegalPage from './LegalPage.jsx'
 import { CONTACT_EMAIL, STUDIO } from './SiteFooter.jsx'
 
-// Keep this honest. The game itself still stores nothing and sends nothing,
-// but the page now loads Google AdSense, which does use cookies - so the
-// advertising and cookie sections below are not optional boilerplate.
+// Keep this honest and keep it matched to the code. Two claims here are
+// load-bearing and verifiable: nothing from Google loads before consent
+// (see src/consent.js), and the only thing ever written to storage is the
+// consent choice itself.
 export default function PrivacyPolicy() {
   return (
     <LegalPage title="Privacy policy" updated="13 December 2026">
       <p className="legal__lede">
         ThrottleKeys has no account and never sends your typing anywhere. The
-        page does show adverts supplied by Google, and those use cookies. The
-        details are below.
+        page can show adverts from Google, which use cookies &mdash; but
+        nothing from Google loads until you agree, and you can change your mind
+        at any time.
       </p>
 
       <h3>Who we are</h3>
@@ -19,8 +21,8 @@ export default function PrivacyPolicy() {
         <a href={STUDIO.url} target="_blank" rel="noreferrer noopener">
           www.nokto.in
         </a>
-        ). If you have a question about this policy, email{' '}
-        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+        ), the controller of any personal data described here. For anything in
+        this policy, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
 
       <h3>What the game does not collect</h3>
@@ -40,25 +42,37 @@ export default function PrivacyPolicy() {
         history or personal bests.
       </p>
 
-      <h3>Advertising</h3>
+      <h3>Your cookie choice</h3>
       <p>
-        This site shows adverts through Google AdSense. To do that, the page
-        loads a script from Google, and Google &mdash; as a third-party vendor
-        &mdash; uses cookies to serve adverts. Google and its partners may use
-        cookies to show you adverts based on your previous visits to this and
-        other websites.
+        On your first visit you are asked whether to allow advertising cookies.
+        Until you choose <strong>Accept</strong>, no advertising script is
+        fetched and no advertising cookie can be set. Choosing{' '}
+        <strong>Reject</strong> keeps it that way, and the game plays exactly
+        the same.
       </p>
       <p>
-        You can opt out of personalised advertising in{' '}
-        <a
-          href="https://adssettings.google.com"
-          target="_blank"
-          rel="noreferrer noopener"
-        >
+        We remember that single choice in your browser&rsquo;s local storage
+        under <code>throttlekeys.consent</code>, purely so you are not asked on
+        every visit. It holds one word &mdash; granted or denied &mdash; and
+        nothing else. It never leaves your browser. You can change or withdraw
+        your choice at any time with <strong>Cookie choices</strong> in the
+        footer, or by clearing site data in your browser.
+      </p>
+
+      <h3>Advertising</h3>
+      <p>
+        If you accept, the site shows adverts through Google AdSense. Google, as
+        a third-party vendor, uses cookies to serve and measure adverts, and
+        Google and its partners may use them to show adverts based on your
+        previous visits to this and other websites.
+      </p>
+      <p>
+        You can additionally opt out of personalised advertising in{' '}
+        <a href="https://adssettings.google.com" target="_blank" rel="noreferrer noopener">
           Google Ads Settings
         </a>
-        , and you can read how Google uses information from sites that use its
-        services at{' '}
+        , and read how Google uses information from sites that use its services
+        at{' '}
         <a
           href="https://policies.google.com/technologies/partner-sites"
           target="_blank"
@@ -66,20 +80,8 @@ export default function PrivacyPolicy() {
         >
           policies.google.com/technologies/partner-sites
         </a>
-        . Opting out of personalised ads does not remove the adverts; it only
-        stops them being tailored to you.
-      </p>
-      <p>
-        We do not pass anything to Google ourselves. We never send your
-        keystrokes, scores or any identifier to the advert script.
-      </p>
-
-      <h3>Cookies</h3>
-      <p>
-        The game sets no cookies. Any cookie you find on this site is placed by
-        Google&rsquo;s advertising script, and is governed by Google&rsquo;s own
-        policies linked above. Your browser settings can block these if you
-        prefer, and the game will still work.
+        . We never send your keystrokes, scores or any identifier to the advert
+        script.
       </p>
 
       <h3>Hosting</h3>
@@ -95,23 +97,60 @@ export default function PrivacyPolicy() {
       <p>
         When you write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{' '}
         we will have your email address and whatever you put in the message. We
-        use it only to reply to you, and we do not add you to any mailing list.
+        use it only to reply, and we do not add you to any mailing list.
+      </p>
+
+      <h3>How long anything is kept</h3>
+      <ul>
+        <li>Race data: the length of the race, then discarded.</li>
+        <li>Your cookie choice: until you clear it or your browser does.</li>
+        <li>Emails: kept while the conversation is useful, then deleted on request.</li>
+        <li>
+          Advertising cookies and server logs: for the periods set by Google and
+          by our host respectively, which are outside our control.
+        </li>
+      </ul>
+
+      <h3>International transfers</h3>
+      <p>
+        We run no servers and no database. Where Google or our host process data
+        &mdash; which may be outside your country, including in the United
+        States &mdash; they do so under their own safeguards and standard
+        contractual clauses, described in their policies.
+      </p>
+
+      <h3>If you are in the UK or the EEA</h3>
+      <p>
+        Advertising cookies are used only on the basis of your consent (UK GDPR
+        and GDPR Article 6(1)(a)), which is why nothing loads until you agree
+        and why you can withdraw it from the footer at any time. Server logs
+        kept by our host rest on legitimate interests in serving and securing
+        the site.
+      </p>
+      <p>
+        You have the right to access, correct, erase, restrict or object to the
+        processing of your personal data, and to data portability. Because we
+        store nothing about you ourselves, in practice these apply to emails you
+        have sent us and to data held by Google. You may also complain to your
+        national data protection authority.
+      </p>
+
+      <h3>If you are in California</h3>
+      <p>
+        We do not sell personal information and never have. Allowing advertising
+        cookies may count as &ldquo;sharing&rdquo; for cross-context behavioural
+        advertising under the CPRA; rejecting them, or choosing{' '}
+        <strong>Cookie choices</strong> in the footer and switching to Reject,
+        opts you out. We do not knowingly collect information from anyone under
+        16.
       </p>
 
       <h3>Children</h3>
       <p>
         The game is not directed at children under 13 and asks nobody, of any
-        age, for personal information. Because the page carries third-party
+        age, for personal information. Because the page can carry third-party
         adverts, we would rather younger children played with an adult&rsquo;s
         knowledge.
-      </p>
-
-      <h3>Your rights</h3>
-      <p>
-        We hold no data about you, so there is nothing of ours to request a copy
-        of or to delete, apart from an email you have sent us, which you can ask
-        us to delete at any time. For data held by Google through its
-        advertising cookies, use the Google links above.
       </p>
 
       <h3>Changes</h3>

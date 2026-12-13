@@ -32,15 +32,15 @@ check('title', (await p.locator('.legal__title').innerText()) === 'Privacy polic
 check('mentions no tracking', (await p.locator('.legal').innerText()).toLowerCase().includes('no account'))
 check('contact email on page', (await p.locator('.legal a[href^="mailto:"]').count()) > 0)
 
-// The page loads AdSense, so the policy must say so. These two must never
-// drift apart.
+// The policy's central claim is that nothing from Google loads before
+// consent. Verify it against the live page rather than trusting the prose.
 const privacy = await p.locator('.legal').innerText()
-const adsLoaded = await p.evaluate(() =>
-  [...document.querySelectorAll('script[src]')].some((s) => s.src.includes('adsbygoogle')),
-)
-check('AdSense script is on the page', adsLoaded)
-check('policy discloses the ad cookies', privacy.toLowerCase().includes('cookie') && privacy.includes('AdSense'))
+check('policy discloses the ad cookies', privacy.includes('AdSense') && privacy.toLowerCase().includes('cookie'))
+check('policy covers UK/EEA', privacy.includes('GDPR'))
+check('policy covers California', privacy.includes('CPRA'))
+check('policy explains the stored consent key', privacy.includes('throttlekeys.consent'))
 check('policy does not claim to be cookie-free', !privacy.includes('No cookies are set by the game'))
+
 check('game is hidden', (await p.locator('.menu').count()) === 0)
 await p.screenshot({ path: 'shots/legal-privacy.png', fullPage: true })
 
@@ -53,6 +53,43 @@ const terms = await p.locator('.legal').innerText()
 check('carries the trademark disclaimer', terms.includes('not affiliated with'))
 check('discloses advertising', terms.toLowerCase().includes('adsense'))
 await p.screenshot({ path: 'shots/legal-terms.png', fullPage: true })
+
+console.log('\n== Consent gate ==')
+const googleRequests = []
+p.on('request', (r) => {
+  if (/googlesyndication|doubleclick|googletagservices/.test(r.url())) googleRequests.push(r.url())
+})
+
+const fresh = await b.newPage({ viewport: { width: 1100, height: 900 } })
+const freshGoogle = []
+fresh.on('request', (r) => {
+  if (/googlesyndication|doubleclick|googletagservices/.test(r.url())) freshGoogle.push(r.url())
+})
+await fresh.goto('http://localhost:5173/', { waitUntil: 'networkidle' })
+check('banner shown on a first visit', await fresh.locator('.consent').isVisible())
+check('Reject is offered as plainly as Accept', (await fresh.locator('.consent__btn').count()) === 2)
+check('no ad script before a choice', (await fresh.locator('script[data-ads]').count()) === 0)
+check('nothing requested from Google before consent', freshGoogle.length === 0, freshGoogle.join(' '))
+
+await fresh.locator('.consent__btn', { hasText: 'Reject' }).click()
+await fresh.waitForTimeout(600)
+check('banner dismissed on reject', (await fresh.locator('.consent').count()) === 0)
+check('still no ad script after reject', (await fresh.locator('script[data-ads]').count()) === 0)
+check('still nothing from Google after reject', freshGoogle.length === 0, freshGoogle.join(' '))
+
+await fresh.reload({ waitUntil: 'networkidle' })
+check('choice remembered across a reload', (await fresh.locator('.consent').count()) === 0)
+check('consent key stored', await fresh.evaluate(() => localStorage.getItem('throttlekeys.consent')) === 'denied')
+
+// Change of mind, via the footer.
+await fresh.locator('.site-footer__linkbtn', { hasText: 'Cookie choices' }).click()
+await fresh.waitForTimeout(300)
+check('footer re-opens the banner', await fresh.locator('.consent').isVisible())
+await fresh.locator('.consent__btn', { hasText: 'Accept' }).click()
+await fresh.waitForTimeout(1500)
+check('ad script injected only after accept', (await fresh.locator('script[data-ads]').count()) === 1)
+await fresh.screenshot({ path: 'shots/legal-consent.png' })
+await fresh.close()
 
 console.log('\n== Navigation ==')
 await p.goBack()

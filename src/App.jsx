@@ -9,6 +9,8 @@ import LoadingOverlay from './components/LoadingOverlay.jsx'
 import StartGate from './components/StartGate.jsx'
 import Results from './components/Results.jsx'
 import SiteFooter from './components/SiteFooter.jsx'
+import ConsentBanner from './components/ConsentBanner.jsx'
+import { GRANTED, DENIED, clearConsent, loadAds, readConsent, saveConsent } from './consent.js'
 import PrivacyPolicy from './components/PrivacyPolicy.jsx'
 import Terms from './components/Terms.jsx'
 import './styles/app.css'
@@ -24,6 +26,22 @@ export default function App() {
   const [cameraMode, setCameraMode] = useState('chase')
   const [mirror, setMirror] = useState(false)
   const route = useHashRoute()
+  const [consent, setConsent] = useState(readConsent)
+
+  // Adverts are injected only once, and only after an explicit yes.
+  useEffect(() => {
+    if (consent === GRANTED) loadAds()
+  }, [consent])
+
+  const decideConsent = useCallback((value) => {
+    saveConsent(value)
+    setConsent(value)
+  }, [])
+
+  const manageCookies = useCallback(() => {
+    clearConsent()
+    setConsent(null)
+  }, [])
 
   // F5 and F2 are browser shortcuts, so they have to be claimed explicitly.
   useEffect(() => {
@@ -44,7 +62,11 @@ export default function App() {
   }, [onTrack, reset])
 
   return (
-    <div className={`app ${onTrack ? 'app--racing' : ''}`}>
+    <div
+      className={`app ${onTrack ? 'app--racing' : ''} ${
+        consent === null && !onTrack ? 'app--consent' : ''
+      }`}
+    >
       {onTrack && (
         <>
           <RaceView3D
@@ -90,6 +112,13 @@ export default function App() {
         </>
       )}
 
+      {consent === null && !onTrack && (
+        <ConsentBanner
+          onAccept={() => decideConsent(GRANTED)}
+          onReject={() => decideConsent(DENIED)}
+        />
+      )}
+
       {!onTrack && (
         <div className="shell">
           <header className="shell__header">
@@ -116,7 +145,7 @@ export default function App() {
             )}
           </main>
 
-          <SiteFooter />
+          <SiteFooter onManageCookies={manageCookies} />
         </div>
       )}
     </div>

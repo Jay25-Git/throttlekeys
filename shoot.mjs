@@ -17,6 +17,11 @@ page.on('console', (m) => m.type() === 'error' && console.log('CONSOLE:', m.text
 
 await page.goto(URL, { waitUntil: 'networkidle' })
 
+// Answer the cookie banner so it cannot sit over the controls.
+if (await page.locator('.consent').count()) {
+  await page.locator('.consent__btn', { hasText: 'Reject' }).click()
+}
+
 const tap = async (label, times) => {
   const btn = page.locator(`[aria-label="${label}"]`)
   for (let i = 0; i < times; i++) {

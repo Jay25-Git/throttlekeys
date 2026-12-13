@@ -175,6 +175,20 @@ us**. The two legal pages are hash routes (`#/privacy`, `#/terms`) so they are
 linkable and bookmarkable and the browser back button works, without pulling in
 a routing library for two static pages.
 
+### Consent gate
+
+The AdSense tag is **not** in `index.html`. `src/consent.js` injects it only
+after an explicit Accept, so no Google script is fetched and no advertising
+cookie can be set until the visitor agrees. Reject keeps it that way, and the
+choice is remembered in `localStorage` under `throttlekeys.consent` - the only
+thing this site ever writes to storage. **Cookie choices** in the footer clears
+it and re-asks.
+
+> **Before serving ads in the EEA or UK:** Google requires a *certified*
+> Consent Management Platform. This banner gates the script correctly, but it
+> is not itself certified. Turn on Google's own consent message in AdSense
+> under **Privacy & messaging -> GDPR**, which is free and does qualify.
+
 The **game** stores nothing and sends nothing: no `localStorage`, no cookie and
 no `fetch` anywhere in `src/`, and the only runtime dependencies are React and
 three.js, both bundled. The **page** does load Google AdSense from
