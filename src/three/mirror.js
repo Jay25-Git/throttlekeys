@@ -8,8 +8,12 @@ import * as THREE from 'three'
 // mask texture, so the corners stay crisp at any size, and the image is
 // flipped in x because that is what a mirror does.
 
-const WIDTH = 768
-const HEIGHT = 208
+// A rear-view mirror is a good deal wider than it is tall, but not a letterbox.
+// The panel on screen is cut to this ratio and the offscreen camera is given
+// exactly the same one, so the view behind is never stretched to fit: squeeze
+// the two apart and the road flattens out.
+const PANEL_ASPECT = 3.1
+const MAX_TEXTURE_WIDTH = 1400
 
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
@@ -64,13 +68,14 @@ export default class RearMirror {
     this.renderer = renderer
     this.enabled = false
 
-    this.target = new THREE.WebGLRenderTarget(WIDTH, HEIGHT, {
+    // Sized for real in resize(); these are just something valid to start with.
+    this.target = new THREE.WebGLRenderTarget(1024, Math.round(1024 / PANEL_ASPECT), {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: true,
     })
 
-    this.camera = new THREE.PerspectiveCamera(58, WIDTH / HEIGHT, 0.4, 900)
+    this.camera = new THREE.PerspectiveCamera(58, PANEL_ASPECT, 0.4, 900)
     this.lookTarget = new THREE.Vector3()
 
     // A clip-space triangle pair; the panel is cut out of it in the shader.
@@ -98,11 +103,37 @@ export default class RearMirror {
   }
 
   resize(width, height) {
-    this.material.uniforms.uAspect.value = width / Math.max(height, 1)
-    // Keep the panel a sensible fraction of the screen on any shape of window.
-    const halfW = Math.min(0.26, (height / Math.max(width, 1)) * 0.52)
-    this.material.uniforms.uHalfSize.value.set(halfW, halfW * 0.34)
-    this.material.uniforms.uCentre.value.set(0, 1 - halfW * 0.34 - 0.045)
+    const h = Math.max(height, 1)
+    this.material.uniforms.uAspect.value = width / h
+
+    // Panel size in pixels, shape fixed. A short window shrinks the panel
+    // rather than squashing it, because the width follows the clamped height
+    // back up - which is the whole reason the picture stays honest.
+    let panelW = Math.min(width * 0.32, 600)
+    let panelH = panelW / PANEL_ASPECT
+    const maxH = h * 0.26
+    if (panelH > maxH) {
+      panelH = maxH
+      panelW = panelH * PANEL_ASPECT
+    }
+
+    // Clip space spans two units across each axis, so a half-size in clip
+    // units is just the pixel size over the full extent.
+    const halfX = panelW / Math.max(width, 1)
+    const halfY = panelH / h
+    this.material.uniforms.uHalfSize.value.set(halfX, halfY)
+    this.material.uniforms.uRadius.value = Math.min(0.035, halfY * 0.4)
+    // Hung just under the top edge, with an 18px gap.
+    this.material.uniforms.uCentre.value.set(0, 1 - 36 / h - halfY)
+
+    // Render the reflection at panel resolution so it is neither upscaled into
+    // a soft smear nor wastefully oversampled.
+    const dpr = this.renderer.getPixelRatio?.() ?? 1
+    const texW = Math.min(MAX_TEXTURE_WIDTH, Math.max(512, Math.round(panelW * dpr)))
+    const texH = Math.max(1, Math.round(texW / PANEL_ASPECT))
+    if (texW !== this.target.width || texH !== this.target.height) {
+      this.target.setSize(texW, texH)
+    }
   }
 
   // Render the view behind the car into the offscreen target.

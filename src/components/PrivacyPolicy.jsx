@@ -7,10 +7,12 @@ import { CONTACT_EMAIL, STUDIO } from './SiteFooter.jsx'
 // consent choice itself.
 export default function PrivacyPolicy() {
   return (
-    <LegalPage title="Privacy policy" updated="13 December 2026">
+    <LegalPage title="Privacy policy" updated="14 December 2026">
       <p className="legal__lede">
-        ThrottleKeys has no account and never sends your typing anywhere. The
-        page can show adverts from Google, which use cookies &mdash; but
+        ThrottleKeys has no account and no database. Racing on your own,
+        nothing you type leaves your browser at all. Racing online, the only
+        things sent are the name you pick and how far down the track your car
+        is. The page shows adverts from Google, which use cookies &mdash; but
         nothing from Google loads until you agree, and you can change your mind
         at any time.
       </p>
@@ -29,7 +31,10 @@ export default function PrivacyPolicy() {
       <ul>
         <li>No account, username, email address or password is needed to play.</li>
         <li>We set no cookies of our own and run no analytics of our own.</li>
-        <li>Your scores are not uploaded, stored or shared.</li>
+        <li>
+          No scores, no leaderboard, no history: nothing about a race outlives
+          it, online or off.
+        </li>
       </ul>
 
       <h3>What happens to your typing</h3>
@@ -40,6 +45,41 @@ export default function PrivacyPolicy() {
         anywhere, never written to disk, and is discarded when you reload or
         close the page. Nothing is saved between races &mdash; the game keeps no
         history or personal bests.
+      </p>
+      <p>
+        Your actual keystrokes &mdash; which keys, in which order, with which
+        mistakes &mdash; never leave the page, in any mode. In an online race
+        the one thing that does is a running count of how many characters you
+        have got right, because that is what moves your car on everyone
+        else&rsquo;s screen.
+      </p>
+
+      <h3>Racing online</h3>
+      <p>
+        Racing other people is optional, and nothing below applies if you only
+        ever race the bots. When you open or join a room, your browser keeps a
+        connection to our room server, which runs on Cloudflare. For as long as
+        you are in that room it holds the display name you typed and your
+        position on the track, in memory, and forgets both when you close the
+        tab. There is no account, no sign-up and no database behind it.
+      </p>
+      <p>
+        That name is yours to choose for a single race and is shown to the
+        others in the room, so please do not make it your real one.
+      </p>
+      <p>
+        As with any server, it necessarily sees your IP address in order to
+        answer you at all, and Cloudflare keeps short-lived connection logs for
+        running and protecting the service under{' '}
+        <a
+          href="https://www.cloudflare.com/privacypolicy/"
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          their own privacy policy
+        </a>
+        . We do not store those logs, build profiles from them or look at who
+        played.
       </p>
 
       <h3>Your cookie choice</h3>
@@ -104,6 +144,10 @@ export default function PrivacyPolicy() {
       <ul>
         <li>Race data: the length of the race, then discarded.</li>
         <li>Your cookie choice: until you clear it or your browser does.</li>
+        <li>
+          Your name and position in an online race: the length of that race,
+          then forgotten.
+        </li>
         <li>Emails: kept while the conversation is useful, then deleted on request.</li>
         <li>
           Advertising cookies and server logs: for the periods set by Google and
@@ -113,7 +157,9 @@ export default function PrivacyPolicy() {
 
       <h3>International transfers</h3>
       <p>
-        We run no servers and no database. Where Google or our host process data
+        We run no database, and the room server that carries online races keeps
+        nothing beyond the race in progress. Where Google, Cloudflare or our
+        host process data
         &mdash; which may be outside your country, including in the United
         States &mdash; they do so under their own safeguards and standard
         contractual clauses, described in their policies.
