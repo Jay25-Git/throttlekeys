@@ -1,3 +1,5 @@
+import { unseeded } from './rng.js'
+
 const BOT_NAMES = [
   'Nitro',
   'Volt',
@@ -31,10 +33,15 @@ const LANE_COLORS = [
 
 export const PLAYER_ACCENT = '#dde3ee'
 
-export function pickBots(count) {
+// Online, the grid order comes from the server, so colours are picked by lane
+// rather than by roster position - otherwise two clients could paint the same
+// car differently.
+export const laneAccent = (index) => LANE_COLORS[index % LANE_COLORS.length]
+
+export function pickBots(count, rnd = unseeded) {
   const names = BOT_NAMES.slice()
   for (let i = names.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
+    const j = Math.floor(rnd() * (i + 1))
     ;[names[i], names[j]] = [names[j], names[i]]
   }
   return names.slice(0, count).map((name, i) => ({

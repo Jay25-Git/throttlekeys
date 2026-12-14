@@ -3,7 +3,13 @@ import WpmChart from './WpmChart.jsx'
 import MistakeList from './MistakeList.jsx'
 import '../styles/results.css'
 
-export default function Results({ results, onReplay, onMenu }) {
+export default function Results({
+  results,
+  onReplay,
+  onMenu,
+  replayLabel = 'Race again',
+  menuLabel = 'Change settings',
+}) {
   if (!results) return null
   const { standings, stats, difficulty, topSpeedKmh } = results
   const me = standings.find((r) => r.isPlayer)
@@ -74,10 +80,10 @@ export default function Results({ results, onReplay, onMenu }) {
 
       <div className="results__actions">
         <button className="btn btn--play" onClick={onReplay}>
-          Race again
+          {replayLabel}
         </button>
         <button className="btn btn--ghost" onClick={onMenu}>
-          Change settings
+          {menuLabel}
         </button>
       </div>
     </div>

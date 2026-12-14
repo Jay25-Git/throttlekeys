@@ -1,0 +1,121 @@
+// The browser half of the room protocol.
+//
+// One socket per player, kept deliberately thin: it syncs a clock, relays
+// messages to callbacks, and knows nothing about cars or typing. Everything
+// about how a race behaves stays in the engine, exactly as it is offline.
+
+export const ROOMS_URL =
+  import.meta.env?.VITE_ROOMS_URL ??
+  'https://throttlekeys-rooms-production.niharkarthik7.workers.dev'
+
+// How often progress goes up the wire. Every inbound message is billed as a
+// request, and the cars are interpolated between reports anyway, so this is
+// deliberately slower than the ten a second the server will tolerate.
+export const PROGRESS_INTERVAL_MS = 150
+
+const PING_INTERVAL_MS = 15000
+
+export async function createRoom() {
+  const res = await fetch(`${ROOMS_URL}/new`)
+  if (!res.ok) throw new Error(`the room server said ${res.status}`)
+  const { code } = await res.json()
+  if (!code) throw new Error('the room server gave no code')
+  return code
+}
+
+export function joinRoom({ code, name, on = {} }) {
+  const url = `${ROOMS_URL.replace(/^http/, 'ws')}/ws?code=${encodeURIComponent(
+    code,
+  )}&name=${encodeURIComponent(name)}`
+  const ws = new WebSocket(url)
+
+  // Clock offset, measured rather than assumed. The countdown is a server
+  // timestamp, so a player whose machine is two seconds fast - which is not
+  // unusual at all - would otherwise start two seconds early and have their
+  // own progress rejected as impossible.
+  let offset = 0
+  let bestRtt = Infinity
+  let pingTimer = null
+  let lastProgressAt = 0
+
+  const ping = () => {
+    if (ws.readyState !== WebSocket.OPEN) return
+    send({ t: 'ping', c: Date.now() })
+  }
+
+  const send = (msg) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))
+  }
+
+  ws.addEventListener('open', () => {
+    ping()
+    pingTimer = setInterval(ping, PING_INTERVAL_MS)
+  })
+
+  ws.addEventListener('message', (event) => {
+    let msg
+    try {
+      msg = JSON.parse(event.data)
+    } catch {
+      return
+    }
+
+    if (msg.t === 'pong') {
+      // Keep the reading from the quickest round trip: the midpoint estimate
+      // is only as good as the trip was symmetric, and a fast trip has less
+      // room to be lopsided.
+      const sentAt = Number(msg.c)
+      const rtt = Date.now() - sentAt
+      if (rtt < bestRtt) {
+        bestRtt = rtt
+        offset = msg.now - (sentAt + rtt / 2)
+      }
+      return
+    }
+
+    const handler = {
+      welcome: on.welcome,
+      roster: on.roster,
+      config: on.config,
+      start: on.start,
+      p: on.progress,
+      fin: on.finished,
+      results: on.results,
+      error: on.error,
+    }[msg.t]
+    handler?.(msg)
+  })
+
+  ws.addEventListener('close', () => {
+    clearInterval(pingTimer)
+    on.closed?.()
+  })
+  ws.addEventListener('error', () => on.failed?.())
+
+  return {
+    code,
+    // Server time, as best we can tell. Every race clock is measured against
+    // this rather than Date.now().
+    now: () => Date.now() + offset,
+    get latencyMs() {
+      return bestRtt === Infinity ? null : Math.round(bestRtt / 2)
+    },
+    ready: (value) => send({ t: 'ready', ready: value }),
+    setConfig: (config) => send({ t: 'config', ...config }),
+    finish: (ms) => send({ t: 'finish', m: Math.round(ms) }),
+    progress(chars, ms) {
+      const now = Date.now()
+      if (now - lastProgressAt < PROGRESS_INTERVAL_MS) return
+      lastProgressAt = now
+      send({ t: 'progress', c: chars, m: Math.round(ms) })
+    },
+    close() {
+      clearInterval(pingTimer)
+      try {
+        ws.close(1000, 'leaving')
+      } catch {
+        /* already gone */
+      }
+    },
+  }
+}

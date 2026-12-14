@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useRaceEngine } from './engine/useRaceEngine.js'
+import { useRoom } from './net/useRoom.js'
 import Menu from './components/Menu.jsx'
+import Online from './components/Online.jsx'
 import Countdown from './components/Countdown.jsx'
 import RaceView3D from './components/RaceView3D.jsx'
 import RaceHud from './components/RaceHud.jsx'
@@ -27,6 +29,15 @@ export default function App() {
   const [mirror, setMirror] = useState(false)
   const route = useHashRoute()
   const [consent, setConsent] = useState(readConsent)
+
+  // The socket lives here rather than in the lobby screen, which unmounts the
+  // moment the race starts.
+  const room = useRoom({
+    onStart: race.startOnline,
+    onProgress: race.onRemoteProgress,
+    onFinished: race.onRemoteFinish,
+    onResults: race.applyServerStandings,
+  })
 
   // Adverts are injected only once, and only after an explicit yes.
   useEffect(() => {
@@ -60,6 +71,19 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onTrack, reset])
+
+  const online = parsePlayRoute(route)
+  const backToRoom = useCallback(() => {
+    reset()
+    window.location.hash = '#/play'
+  }, [reset])
+  const leaveOnline = useCallback(() => {
+    room.leave()
+    reset()
+    window.location.hash = '#/'
+  }, [reset, room])
+
+  const isOnlineResult = phase === 'results' && race.results?.online
 
   return (
     <div
@@ -108,7 +132,9 @@ export default function App() {
             </>
           )}
 
-          {phase === 'countdown' && <Countdown value={race.countdown} />}
+          {/* GO lands exactly on the server's clock, so it is shown for a beat
+              after racing has already begun rather than before it. */}
+          {race.countdown != null && <Countdown value={race.countdown} />}
         </>
       )}
 
@@ -137,9 +163,33 @@ export default function App() {
               <Terms />
             ) : (
               <>
-                {phase === 'menu' && <Menu onPlay={race.start} initial={race.config} />}
+                {phase === 'menu' &&
+                  (online.active ? (
+                    <Online
+                      room={room}
+                      initialCode={online.code}
+                      onExit={() => {
+                        room.leave()
+                        window.location.hash = '#/'
+                      }}
+                    />
+                  ) : (
+                    <Menu
+                      onPlay={race.start}
+                      initial={race.config}
+                      onOnline={() => {
+                        window.location.hash = '#/play'
+                      }}
+                    />
+                  ))}
                 {phase === 'results' && (
-                  <Results results={race.results} onReplay={race.replay} onMenu={reset} />
+                  <Results
+                    results={race.results}
+                    onReplay={isOnlineResult ? backToRoom : race.replay}
+                    onMenu={isOnlineResult ? leaveOnline : reset}
+                    replayLabel={isOnlineResult ? 'Back to the room' : 'Race again'}
+                    menuLabel={isOnlineResult ? 'Leave room' : 'Change settings'}
+                  />
                 )}
               </>
             )}
@@ -150,6 +200,13 @@ export default function App() {
       )}
     </div>
   )
+}
+
+// #/play, or #/play/XKCD when someone has followed an invite link.
+function parsePlayRoute(route) {
+  const match = /^\/play(?:\/([A-Za-z0-9]{4}))?$/.exec(route)
+  if (!match) return { active: false, code: null }
+  return { active: true, code: match[1] ? match[1].toUpperCase() : null }
 }
 
 // A two-line router. The legal pages are real URLs so they can be linked and

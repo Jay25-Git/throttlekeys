@@ -17,7 +17,7 @@ import {
 } from '../data/difficulty.js'
 import '../styles/menu.css'
 
-export default function Menu({ onPlay, initial }) {
+export default function Menu({ onPlay, initial, onOnline }) {
   const [difficultyId, setDifficultyId] = useState(initial?.difficultyId ?? 'medium')
   const [botCount, setBotCount] = useState(initial?.botCount ?? DEFAULT_BOTS)
   const [botLevel, setBotLevel] = useState(initial?.botLevel ?? DEFAULT_LEVEL)
@@ -135,16 +135,21 @@ export default function Menu({ onPlay, initial }) {
         </div>
       </section>
 
-      <button type="button" className="btn btn--play" onClick={play}>
-        Play
-      </button>
+      <div className="menu__play">
+        <button type="button" className="btn btn--play" onClick={play}>
+          Play
+        </button>
+        <button type="button" className="btn" onClick={onOnline}>
+          Race other people
+        </button>
+      </div>
     </div>
   )
 }
 
 // A native range input, restyled. Keeping the real control means drag, click,
 // arrow keys, Home/End and screen readers all work without reimplementing them.
-function Slider({ label, min, max, step, value, onChange, readout, caption, format }) {
+export function Slider({ label, min, max, step, value, onChange, readout, caption, format }) {
   const pct = ((value - min) / (max - min)) * 100
   return (
     <div className="slider" style={{ '--fill': `${pct}%` }}>

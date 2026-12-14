@@ -1,0 +1,35 @@
+name = "throttlekeys-rooms"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+# SQLite-backed Durable Objects. This is not a detail: the older key-value
+# backend is paid-plan only, so this line is what keeps the room server on the
+# free tier.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RaceRoom"]
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "RaceRoom"
+
+# Local development: the Vite dev server, plus "null" so the smoke test - which
+# sends no Origin header at all - can connect.
+[vars]
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,null"
+
+# Production. This list is what stops other sites using the room server as free
+# infrastructure, so it has to match wherever the game is actually served from.
+# localhost is included so a local build can be pointed at the real server;
+# drop it once you no longer need that.
+[env.production.vars]
+ALLOWED_ORIGINS = "https://throttlekeys.nokto.in,https://www.throttlekeys.nokto.in,http://localhost:5173,http://127.0.0.1:5173"
+
+[env.production]
+[[env.production.durable_objects.bindings]]
+name = "ROOM"
+class_name = "RaceRoom"
+
+[[env.production.migrations]]
+tag = "v1"
+new_sqlite_classes = ["RaceRoom"]

@@ -1,10 +1,13 @@
 import { pickBots } from '../data/botNames.js'
+import { between, unseeded } from '../data/rng.js'
 import { advance } from './physics.js'
 
 // WPM convention: one "word" is five characters.
 export const charsPerSecond = (wpm) => (wpm * 5) / 60
 
-const rand = (min, max) => min + Math.random() * (max - min)
+// Every random draw below goes through the generator handed to createBots, so
+// an online grid can be rebuilt identically on every screen from one seed.
+const ranger = (rnd) => (min, max) => between(rnd, min, max)
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const smoothstep = (t) => t * t * (3 - 2 * t)
 
@@ -32,12 +35,13 @@ const THINK_FACTOR = 0.12
 
 // `field` is { botWpm: [min, max], stumbleRate } derived from the 1-100
 // opponent level, so the text tier no longer decides how fast anyone is.
-export function createBots(field, count, raceSeconds) {
+export function createBots(field, count, raceSeconds, rnd = unseeded) {
+  const rand = ranger(rnd)
   const [minWpm, maxWpm] = field.botWpm
   const midWpm = (minWpm + maxWpm) / 2
   const horizon = Math.max(raceSeconds * 1.9, 30)
 
-  return pickBots(count).map((persona, i) => {
+  return pickBots(count, rnd).map((persona, i) => {
     const targetWpm = rand(minWpm, maxWpm)
     const bot = {
       id: `bot-${i}`,
@@ -52,13 +56,13 @@ export function createBots(field, count, raceSeconds) {
       finishedAt: null,
       // Everyone settles in at their own rate.
       warmup: rand(WARMUP_SECONDS * 0.7, WARMUP_SECONDS * 1.3),
-      mood: makeMood(horizon),
+      mood: makeMood(horizon, rand),
       // Fine texture on top of the mood, so the speed is never perfectly flat.
       waves: [
         { freq: rand(0.3, 0.55), phase: rand(0, Math.PI * 2), amp: 0.045 },
         { freq: rand(0.8, 1.4), phase: rand(0, Math.PI * 2), amp: 0.025 },
       ],
-      pauses: schedulePauses(field.stumbleRate, horizon),
+      pauses: schedulePauses(field.stumbleRate, horizon, rand),
     }
 
     // All of that costs time, which would leave every bot slower than its tier
@@ -73,7 +77,7 @@ export function createBots(field, count, raceSeconds) {
 // A bounded random walk sampled every few seconds and smoothed between points.
 // Walking rather than sampling independently is what produces stretches of
 // being on a roll, instead of twitching above and below par every few seconds.
-function makeMood(horizon) {
+function makeMood(horizon, rand) {
   const step = rand(3.5, 5.5)
   const values = [rand(0.9, 1.1)]
   for (let t = step; t <= horizon + step * 2; t += step) {
@@ -91,7 +95,7 @@ function moodAt(mood, elapsed) {
 
 // Fumbles are frequent and brief; think-pauses are rare and longer. Higher
 // tiers do both less often.
-function schedulePauses(rate, horizon) {
+function schedulePauses(rate, horizon, rand) {
   const out = []
   for (let i = 0; i < Math.round(rate * horizon); i++) {
     const start = rand(0.5, horizon)

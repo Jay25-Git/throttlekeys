@@ -1,0 +1,16 @@
+{
+  "name": "throttlekeys-rooms",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Race rooms for ThrottleKeys, one Durable Object per room.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy --env production",
+    "tail": "wrangler tail --env production",
+    "smoke": "node test/race-smoke.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

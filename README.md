@@ -91,6 +91,33 @@ the bar is held briefly to stay readable.) Nothing moves until you press
 **Start race** on the grid, where you can also pick a camera and turn the mirror
 on.
 
+## Racing other people
+
+**Play** races the bots. **Race other people** opens a room with a four-letter
+code - share the link, and whoever follows it lands in the same lobby. Everyone
+ticks ready, the lights go out on a shared clock, and bots fill any empty
+lanes, so a two-player race still looks like a grid.
+
+The server is a Cloudflare Worker in [`server/`](server/README.md), one Durable
+Object per room. It times the start and relays progress; it does not simulate
+the race. Two things make that work:
+
+- **The passage is a seed, not a stream.** The room sends one 32-bit number and
+  every client derives the identical text from it (`src/data/rng.js` through
+  `pickSentence`). The filler bots come from a second seed, so everyone meets
+  the same opponents.
+- **Remote cars run the local physics.** A rival's progress arrives six times a
+  second and is pushed into the same rate history the player's own car uses, so
+  their car accelerates and coasts with the same weight - and a dropped packet
+  reads as a lift off the throttle rather than a freeze.
+
+Your clock is synced to the server's by ping/pong, because the start is a
+server timestamp and plenty of machines are a second or two out. Nothing is
+stored: no account, no leaderboard, no history. The name you type is held for
+the length of the race and forgotten.
+
+Point the game at a different room server with `VITE_ROOMS_URL`.
+
 ## Cameras
 
 | Key | What it does |

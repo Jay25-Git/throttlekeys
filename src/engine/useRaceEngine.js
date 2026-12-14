@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDifficulty, levelToStumbleRate, levelToWpm, levelToWpmRange } from '../data/difficulty.js'
 import { buildPassage, pickSentence } from '../data/textBank.js'
-import { PLAYER_ACCENT } from '../data/botNames.js'
+import { PLAYER_ACCENT, laneAccent } from '../data/botNames.js'
+import { makeRng, unseeded } from '../data/rng.js'
 import { createBots, paceMultiplier } from './bots.js'
 import { computeStats } from './stats.js'
 import {
@@ -65,54 +66,102 @@ export function useRaceEngine() {
     timers.current = []
   }
 
-  const start = useCallback(({ difficultyId, botCount, botLevel, raceMeters }) => {
+  // One setup path for both kinds of race. Offline, everything is drawn from
+  // Math.random and the player starts the race themselves. Online, `room`
+  // carries the server's seeds and grid, and the start is on the server's
+  // clock - but from here down the two are the same race.
+  const begin = useCallback((options) => {
+    const { difficultyId, botCount, botLevel, raceMeters, room = null } = options
     const difficulty = getDifficulty(difficultyId)
-    // Distance is fixed up front by the length slider; the text simply keeps
-    // coming until the car crosses the line.
     const raceDistance = raceMeters
-    const opening = buildPassage(difficulty.pool, OPENING_CHARS)
 
-    // Opponent speed comes from the 1-100 dial, not from the text tier.
+    // Seeded online so every screen types the same passage and meets the same
+    // bots; unseeded offline, where nobody else has to agree.
+    const textRng = room ? makeRng(room.seed) : unseeded
+    const botRng = room ? makeRng(room.botSeed) : unseeded
+    const opening = buildPassage(difficulty.pool, OPENING_CHARS, textRng)
+
     const opponents = {
       botWpm: levelToWpmRange(botLevel),
       stumbleRate: levelToStumbleRate(botLevel),
     }
     const estimatedSeconds = raceDistance / wpmToMps(levelToWpm(botLevel))
-    const bots = createBots(opponents, botCount, estimatedSeconds)
-    const field = botCount + 1
-    // Put the player near the middle of the grid so the chase camera has
-    // traffic on both sides.
-    const playerLane = Math.floor((field - 1) / 2)
+
+    const grid = room ? room.grid : null
+    const botSlots = grid ? grid.filter((id) => isBotId(id)).length : botCount
+    const bots = createBots(opponents, botSlots, estimatedSeconds, botRng)
+
+    const field = grid ? grid.length : botSlots + 1
     const laneX = (i) => (i - (field - 1) / 2) * LANE_WIDTH
 
-    let cursor = 0
-    bots.forEach((bot) => {
-      if (cursor === playerLane) cursor++
-      bot.lane = laneX(cursor)
-      bot.speed = 0
-      bot.distance = 0
-      cursor++
-    })
+    const player = {
+      id: room ? room.you.id : 'player',
+      name: 'You',
+      accent: PLAYER_ACCENT,
+      isPlayer: true,
+      lane: 0,
+      speed: 0,
+      distance: 0,
+      chars: 0,
+      finishedAt: null,
+    }
+
+    let others
+    if (grid) {
+      // The server fixed the lane order, so every screen draws the same cars
+      // in the same places - including which one is on the inside line.
+      const names = new Map(room.racers.map((r) => [r.id, r.name]))
+      let nextBot = 0
+      others = []
+      grid.forEach((id, i) => {
+        if (id === player.id) {
+          player.lane = laneX(i)
+        } else if (isBotId(id)) {
+          const bot = bots[nextBot++]
+          if (!bot) return
+          bot.id = id
+          bot.lane = laneX(i)
+          bot.accent = laneAccent(i)
+          others.push(bot)
+        } else {
+          others.push(remoteRacer(id, names.get(id) ?? 'Racer', laneX(i), laneAccent(i)))
+        }
+      })
+    } else {
+      // Offline the player sits near the middle of the grid, so the chase
+      // camera has traffic on both sides.
+      const playerLane = Math.floor((field - 1) / 2)
+      player.lane = laneX(playerLane)
+      let cursor = 0
+      bots.forEach((bot) => {
+        if (cursor === playerLane) cursor++
+        bot.lane = laneX(cursor)
+        bot.speed = 0
+        bot.distance = 0
+        cursor++
+      })
+      others = bots
+    }
 
     st.current = {
       difficulty,
       botLevel,
       target: opening.text,
       lastSentence: opening.lastIndex,
+      textRng,
       raceDistance,
-      bots,
-      player: {
-        id: 'player',
-        name: 'You',
-        accent: PLAYER_ACCENT,
-        isPlayer: true,
-        lane: laneX(playerLane),
-        speed: 0,
-        distance: 0,
-        chars: 0,
-        finishedAt: null,
-      },
+      bots: others,
+      player,
+      room,
+      // The instant the lights went out, in two clocks: the local one drives
+      // the physics, the server one is what every reported time is measured
+      // against.
       goAt: null,
+      // Everything the player is scored on is measured from the server's GO;
+      // this is the gap between that and the moment racing actually began
+      // here. Zero offline, and almost always zero online.
+      lateMs: 0,
+      serverGoAt: room ? room.goAt : null,
       firstKeyAt: null,
       lastKeyAt: null,
       lastFrameAt: null,
@@ -126,7 +175,7 @@ export function useRaceEngine() {
     }
 
     clearTimers()
-    setConfig({ difficultyId, botCount, botLevel, raceMeters })
+    setConfig({ difficultyId, botCount: botSlots, botLevel, raceMeters })
     setTarget(opening.text)
     setTyped('')
     setResults(null)
@@ -140,16 +189,66 @@ export function useRaceEngine() {
     setPhase('loading')
   }, [])
 
+  const start = useCallback((cfg) => begin(cfg), [begin])
+
+  const startOnline = useCallback(
+    (room) =>
+      begin({
+        difficultyId: room.config.difficultyId,
+        botLevel: room.config.botLevel,
+        raceMeters: room.config.raceMeters,
+        botCount: 0,
+        room,
+      }),
+    [begin],
+  )
+
   // Called by the 3D view as the track is assembled.
   const reportProgress = useCallback((progress, label) => {
     setLoad({ progress, label })
   }, [])
 
-  // Called by the 3D view once everything is on screen. The player now sits on
-  // the grid and starts the race themselves.
+  // The lights, on the server's clock. Ticks rather than a fixed schedule,
+  // because the track may have taken most of the countdown to build.
+  const runServerCountdown = useCallback(() => {
+    const s = st.current
+    if (!s?.room) return
+    setPhase('countdown')
+
+    const tick = () => {
+      const current = st.current
+      if (!current?.room) return
+      const left = current.serverGoAt - current.room.net.now()
+      if (left > 0) {
+        setCountdown(Math.min(3, Math.ceil(left / 1000)))
+        timers.current.push(setTimeout(tick, Math.min(250, left)))
+        return
+      }
+      // Late to our own start - a slow track build, or a backgrounded tab.
+      // The local clock still starts now, because the bots' warm-up and mood
+      // are read off it and winding it back would have them leave the line at
+      // full pace. The lateness is carried separately and added to finishing
+      // times, so the race is scored from the server's GO without the field
+      // being handed free speed.
+      current.goAt = performance.now()
+      current.lateMs = -left
+      current.lastFrameAt = current.goAt
+      setCountdown('GO')
+      setPhase('racing')
+      timers.current.push(setTimeout(() => setCountdown(null), 600))
+    }
+    tick()
+  }, [])
+
+  // Called by the 3D view once everything is on screen.
   const onSceneReady = useCallback(() => {
     if (!st.current) return
     setLoad({ progress: 1, label: 'Ready' })
+    if (st.current.room) {
+      runServerCountdown()
+      return
+    }
+    // Offline the player sits on the grid and starts the race themselves.
     const held = performance.now() - loadStartedAt.current
     const wait = Math.max(0, MIN_LOADING_MS - held)
     timers.current.push(
@@ -157,7 +256,7 @@ export function useRaceEngine() {
         if (st.current) setPhase('ready')
       }, wait),
     )
-  }, [])
+  }, [runServerCountdown])
 
   const beginCountdown = useCallback(() => {
     if (!st.current) return
@@ -196,6 +295,7 @@ export function useRaceEngine() {
     setResults({
       difficulty: s.difficulty,
       standings: buildStandings(s),
+      online: !!s.room,
       topSpeedKmh: Math.round(mpsToKmh(s.topSpeed)),
       stats: computeStats({
         keystrokes: s.keystrokes,
@@ -208,7 +308,46 @@ export function useRaceEngine() {
     setPhase('results')
   }, [])
 
-  // One loop drives physics, the 3D view, and the HUD.
+  // --- Messages from the room ---------------------------------------------
+
+  const onRemoteProgress = useCallback((id, chars, ms) => {
+    const racer = st.current?.bots.find((r) => r.id === id)
+    if (!racer?.isRemote) return
+    // Fed into the same rate history the player's own car runs on, so a
+    // remote car accelerates, coasts and rolls to a stop with exactly the
+    // weight of every other car - and a dropped packet looks like a lift off
+    // the throttle rather than a freeze.
+    racer.rateHistory.push({ t: performance.now(), chars })
+    racer.chars = chars
+    racer.earned = chars * METERS_PER_CHAR
+    racer.lastReportMs = ms
+  }, [])
+
+  const onRemoteFinish = useCallback((id, ms) => {
+    const s = st.current
+    const racer = s?.bots.find((r) => r.id === id)
+    if (!racer?.isRemote) return
+    racer.finishedAt = ms
+    racer.distance = s.raceDistance
+  }, [])
+
+  // The server's standings are the authority on who beat whom. They arrive
+  // once everyone is in, which may be after this player's results are already
+  // on screen - so they are merged in rather than waited for.
+  const applyServerStandings = useCallback((standings) => {
+    setResults((current) => {
+      if (!current) return current
+      const byId = new Map(standings.map((s) => [s.id, s]))
+      const merged = current.standings.map((row) => {
+        const official = byId.get(row.id)
+        return official ? { ...row, finishedAt: official.ms } : row
+      })
+      return { ...current, standings: rerank(merged) }
+    })
+  }, [])
+
+  // --- The loop ------------------------------------------------------------
+
   useEffect(() => {
     if (!['loading', 'ready', 'countdown', 'racing'].includes(phase)) return
     let raf
@@ -261,11 +400,16 @@ export function useRaceEngine() {
 
       s.player.chars = correctPrefixLength(next, s.target)
       s.rateHistory.push({ t: now, chars: s.player.chars })
+      if (s.room && s.goAt != null) {
+        s.room.net.progress(s.player.chars, s.room.net.now() - s.serverGoAt)
+      }
 
-      // Top the stream up before the caret gets near the end.
+      // Top the stream up before the caret gets near the end. Online this
+      // draws from the seeded generator, so a quick typist pulls the same
+      // sentences out of it as a slow one - just sooner.
       let grown = s.target
       while (grown.length - next.length < LOOKAHEAD_CHARS) {
-        const { text, index } = pickSentence(s.difficulty.pool, s.lastSentence)
+        const { text, index } = pickSentence(s.difficulty.pool, s.lastSentence, s.textRng)
         s.lastSentence = index
         grown += ' ' + text
       }
@@ -291,14 +435,36 @@ export function useRaceEngine() {
     stateRef: st,
     rendererRef: renderer,
     start,
+    startOnline,
     reportProgress,
     onSceneReady,
     beginCountdown,
     reset,
     onType,
+    onRemoteProgress,
+    onRemoteFinish,
+    applyServerStandings,
     replay: useCallback(() => {
       if (config) start(config)
     }, [config, start]),
+  }
+}
+
+const isBotId = (id) => id.startsWith('bot:')
+
+function remoteRacer(id, name, lane, accent) {
+  return {
+    id,
+    name,
+    accent,
+    isRemote: true,
+    lane,
+    speed: 0,
+    distance: 0,
+    chars: 0,
+    earned: 0,
+    finishedAt: null,
+    rateHistory: [{ t: 0, chars: 0 }],
   }
 }
 
@@ -324,19 +490,39 @@ function stepPhysics(s, dt, now) {
   // you never needed.
   if (player.finishedAt == null && player.distance >= s.raceDistance) {
     player.distance = s.raceDistance
-    player.finishedAt = now - s.goAt
+    player.finishedAt = now - s.goAt + s.lateMs
+    if (s.room) s.room.net.finish(s.room.net.now() - s.serverGoAt)
   }
 
-  // --- Bots: steady pace with their own human-ish wobble ---
+  // Bot pace is a function of how long THIS race has been running locally, so
+  // a late start must not fast-forward them through their warm-up.
   const elapsed = (now - s.goAt) / 1000
-  for (const bot of s.bots) {
-    if (bot.finishedAt != null) continue
-    const want = wpmToMps(bot.baseWpm) * paceMultiplier(bot, elapsed)
-    bot.speed = advance(bot.speed, want, dt)
-    bot.distance += bot.speed * dt
-    if (bot.distance >= s.raceDistance) {
-      bot.distance = s.raceDistance
-      bot.finishedAt = now - s.goAt
+  for (const racer of s.bots) {
+    if (racer.finishedAt != null) continue
+
+    if (racer.isRemote) {
+      // Driven by reports rather than by a model, but through the same
+      // physics, so the car has the same weight as everyone else's.
+      pruneHistory(racer.rateHistory, now)
+      const want = syncedTarget(
+        charsPerSecToMps(typingRate(racer.rateHistory, now)),
+        racer.earned,
+        racer.distance,
+      )
+      racer.speed = advance(racer.speed, want, dt)
+      racer.distance = Math.min(s.raceDistance, racer.distance + racer.speed * dt)
+      // Crossing the line is the server's call, not ours: it decides the
+      // order, so the car waits on the line for the word.
+      continue
+    }
+
+    // --- Bots: steady pace with their own human-ish wobble ---
+    const want = wpmToMps(racer.baseWpm) * paceMultiplier(racer, elapsed)
+    racer.speed = advance(racer.speed, want, dt)
+    racer.distance += racer.speed * dt
+    if (racer.distance >= s.raceDistance) {
+      racer.distance = s.raceDistance
+      racer.finishedAt = now - s.goAt + s.lateMs
     }
   }
 }
@@ -426,6 +612,22 @@ function buildStandings(s) {
     targetWpm: r.targetWpm != null ? Math.round(r.targetWpm) : null,
     place: i + 1,
     progress: Math.min(1, r.distance / s.raceDistance),
+    gapMs: r.finishedAt != null && winnerTime != null ? r.finishedAt - winnerTime : null,
+  }))
+}
+
+// Re-sort and re-number after the server's times land on an existing board.
+function rerank(rows) {
+  const ordered = rows.slice().sort((a, b) => {
+    if (a.finishedAt != null && b.finishedAt != null) return a.finishedAt - b.finishedAt
+    if (a.finishedAt != null) return -1
+    if (b.finishedAt != null) return 1
+    return b.progress - a.progress
+  })
+  const winnerTime = ordered[0]?.finishedAt
+  return ordered.map((r, i) => ({
+    ...r,
+    place: i + 1,
     gapMs: r.finishedAt != null && winnerTime != null ? r.finishedAt - winnerTime : null,
   }))
 }
