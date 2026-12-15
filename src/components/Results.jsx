@@ -1,8 +1,15 @@
 import { formatTime, ordinal } from '../engine/stats.js'
-import WpmChart from './WpmChart.jsx'
+import { MODES } from '../data/modes.js'
+import PaceChart from './PaceChart.jsx'
 import MistakeList from './MistakeList.jsx'
 import '../styles/results.css'
 
+// The scoreboard, which has two stories to tell.
+//
+// The type test is about accuracy as much as speed, so it gets the mistake
+// breakdown and the missed-key strip. A click cannot be wrong, so the click
+// test drops all of that and says the three things that are left: how fast,
+// how many, and how evenly.
 export default function Results({
   results,
   onReplay,
@@ -12,6 +19,7 @@ export default function Results({
 }) {
   if (!results) return null
   const { standings, stats, difficulty, topSpeedKmh } = results
+  const mode = results.mode ?? MODES.type
   const me = standings.find((r) => r.isPlayer)
   const won = me.place === 1
 
@@ -20,11 +28,13 @@ export default function Results({
       <header className={`verdict ${won ? 'verdict--win' : ''}`}>
         <span className="verdict__place">{ordinal(me.place)}</span>
         <span className="verdict__of">
-          of {standings.length} on {difficulty.label}
+          of {standings.length} on {mode.hasText ? difficulty.label : mode.label}
         </span>
         <p className="verdict__line">
           {won
-            ? 'You out-typed the whole field.'
+            ? mode.hasText
+              ? 'You out-typed the whole field.'
+              : 'You out-clicked the whole field.'
             : `${standings[0].name} crossed first — ${formatTime(Math.abs(me.gapMs ?? 0))} ahead of you.`}
         </p>
       </header>
@@ -39,13 +49,25 @@ export default function Results({
       </div>
 
       <section className="statgrid">
-        <Stat value={stats.netWpm} label="net wpm" hero />
-        <Stat value={`${stats.accuracy}%`} label="accuracy" />
-        <Stat value={stats.grossWpm} label="gross wpm" />
-        <Stat value={`${topSpeedKmh}`} label="top speed km/h" />
-        <Stat value={formatTime(stats.elapsedMs)} label="typing time" />
-        <Stat value={stats.correctCount} label="correct chars" />
-        <Stat value={stats.errorCount} label="wrong keys" />
+        {mode.hasText ? (
+          <>
+            <Stat value={stats.netWpm} label="net wpm" hero />
+            <Stat value={`${stats.accuracy}%`} label="accuracy" />
+            <Stat value={stats.grossWpm} label="gross wpm" />
+            <Stat value={`${topSpeedKmh}`} label="top speed km/h" />
+            <Stat value={formatTime(stats.elapsedMs)} label="typing time" />
+            <Stat value={stats.correctCount} label="correct chars" />
+            <Stat value={stats.errorCount} label="wrong keys" />
+          </>
+        ) : (
+          <>
+            <Stat value={stats.cps} label="clicks per second" hero />
+            <Stat value={stats.peakCps} label="best second" />
+            <Stat value={stats.clickCount} label="clicks" />
+            <Stat value={`${topSpeedKmh}`} label="top speed km/h" />
+            <Stat value={formatTime(stats.elapsedMs)} label="clicking time" />
+          </>
+        )}
         {stats.consistency != null && (
           <Stat value={`${stats.consistency}%`} label="consistency" />
         )}
@@ -67,8 +89,11 @@ export default function Results({
                 {r.finishedAt != null
                   ? formatTime(r.finishedAt)
                   : `${Math.round(r.progress * 100)}% — did not finish`}
-                {r.targetWpm != null && (
-                  <span className="standing__wpm"> · {r.targetWpm} wpm</span>
+                {r.pace != null && (
+                  <span className="standing__wpm">
+                    {' '}
+                    · {r.pace} {r.paceLabel}
+                  </span>
                 )}
               </span>
               <span className="standing__gap">
@@ -79,14 +104,20 @@ export default function Results({
         </ol>
       </section>
 
-      <WpmChart samples={stats.samples} errorEvents={stats.errorEvents} />
-
-      <MistakeList
-        mistakes={stats.mistakes}
-        missedKeys={stats.missedKeys}
-        errorCount={stats.errorCount}
+      <PaceChart
+        samples={stats.samples}
+        errorEvents={stats.errorEvents}
+        unit={mode.rate}
+        unitLong={mode.rateLong}
       />
 
+      {mode.hasText && (
+        <MistakeList
+          mistakes={stats.mistakes}
+          missedKeys={stats.missedKeys}
+          errorCount={stats.errorCount}
+        />
+      )}
     </div>
   )
 }

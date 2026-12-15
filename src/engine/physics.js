@@ -1,15 +1,20 @@
 // Driving model.
 //
 // Your car is not glued to your progress bar - it has momentum. How fast you
-// have been typing over the last moment sets a TARGET speed; the car eases
-// toward it. Stop typing and the target falls to zero, so the car coasts down
-// and rolls to a stop instead of freezing in place.
+// have been going over the last moment sets a TARGET speed; the car eases
+// toward it. Stop, and the target falls to zero, so the car coasts down and
+// rolls to a stop instead of freezing in place.
+//
+// Nothing here knows what the throttle is. The race feeds it a rate in units
+// of input per second and what one unit is worth in metres; a character and
+// a click go through the same model and come out driving the same way.
 
-// Each correctly typed character is worth this much track.
+// Each correctly typed character is worth this much track. A click is worth
+// more, because people produce fewer of them - see data/modes.js.
 export const METERS_PER_CHAR = 5
 
-// How far back we look to judge "how fast is this person typing right now".
-// Short enough to feel responsive, long enough not to jitter between keys.
+// How far back we look to judge "how fast is this person going right now".
+// Short enough to feel responsive, long enough not to jitter between inputs.
 export const RATE_WINDOW_MS = 1000
 
 // Easing rates, per second. Pulling away is brisk; coasting down is slow and
@@ -33,9 +38,9 @@ export function syncedTarget(rateSpeed, earned, distance) {
   return Math.max(0, rateSpeed + Math.max(-SYNC_LIMIT, Math.min(SYNC_LIMIT, drift)))
 }
 
-export const wpmToMps = (wpm) => ((wpm * 5) / 60) * METERS_PER_CHAR
 export const mpsToKmh = (mps) => mps * 3.6
-export const charsPerSecToMps = (cps) => cps * METERS_PER_CHAR
+// Input rate to road speed. `metresPerUnit` is the mode's exchange rate.
+export const rateToMps = (unitsPerSec, metresPerUnit) => unitsPerSec * metresPerUnit
 
 // Ease `speed` toward `target`, then integrate into distance.
 export function advance(speed, target, dt) {
@@ -46,9 +51,10 @@ export function advance(speed, target, dt) {
   return next
 }
 
-// How many characters the player has banked recently, as characters/second.
-// `history` is an ordered list of { t, chars } samples.
-export function typingRate(history, now) {
+// How much input the player has banked recently, in units per second.
+// `history` is an ordered list of { t, chars } samples - "chars" because
+// that is what they were first, and what the wire still calls them.
+export function inputRate(history, now) {
   if (history.length < 2) return 0
   const cutoff = now - RATE_WINDOW_MS
   let oldest = history[0]

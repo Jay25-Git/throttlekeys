@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getDifficulty, levelToStumbleRate, levelToWpm, levelToWpmRange } from '../data/difficulty.js'
+import { getDifficulty, levelToStumbleRate } from '../data/difficulty.js'
+import { botRate, botRateRange, getMode, rateOf } from '../data/modes.js'
 import { buildPassage, pickSentence } from '../data/textBank.js'
 import { laneAccent } from '../data/botNames.js'
 import { makeRng, unseeded } from '../data/rng.js'
@@ -7,16 +8,15 @@ import { DEFAULT_CAR, assignBotCars, isCarId, paintHex } from '../three/carKit.j
 import { timeOrDefault } from '../three/env.js'
 import { cleanPlaylist, cleanRotate } from '../data/music.js'
 import { createBots, paceMultiplier } from './bots.js'
-import { computeStats } from './stats.js'
+import { computeClickStats, computeStats } from './stats.js'
 import {
   METERS_PER_CHAR,
   advance,
-  charsPerSecToMps,
+  inputRate,
   mpsToKmh,
   pruneHistory,
+  rateToMps,
   syncedTarget,
-  typingRate,
-  wpmToMps,
 } from './physics.js'
 
 const SAMPLE_INTERVAL_MS = 250
@@ -56,6 +56,9 @@ export function useRaceEngine() {
   const [target, setTarget] = useState('')
   const [typed, setTyped] = useState('')
   const [countdown, setCountdown] = useState(null)
+  // Only so the click surface can show a count; the race itself reads the
+  // number off the state ref.
+  const [clicks, setClicks] = useState(0)
   const [results, setResults] = useState(null)
   const [hud, setHud] = useState(null)
   const [load, setLoad] = useState({ progress: 0, label: '' })
@@ -78,6 +81,10 @@ export function useRaceEngine() {
   // clock - but from here down the two are the same race.
   const begin = useCallback((options) => {
     const { difficultyId, botCount, botLevel, raceMeters, room = null } = options
+    // Type test or click test. Everything from here down is the same race;
+    // the mode only decides what the throttle is and what one press of it
+    // buys in metres of road.
+    const mode = getMode(options.mode)
     // The car the player picked in the garage; the grid fills out around it.
     const carId = isCarId(options.carId) ? options.carId : DEFAULT_CAR
     const timeOfDay = timeOrDefault(options.timeOfDay)
@@ -88,18 +95,23 @@ export function useRaceEngine() {
     const accent = `#${paintHex(options.carPaint, carId).toString(16).padStart(6, '0')}`
     const difficulty = getDifficulty(difficultyId)
     const raceDistance = raceMeters
+    const metresPerUnit = mode.metresPerUnit
 
     // Seeded online so every screen types the same passage and meets the same
     // bots; unseeded offline, where nobody else has to agree.
     const textRng = room ? makeRng(room.seed) : unseeded
     const botRng = room ? makeRng(room.botSeed) : unseeded
-    const opening = buildPassage(difficulty.pool, OPENING_CHARS, textRng)
+    // No passage in the click test: there is nothing to read, and building
+    // one would only be thrown away.
+    const opening = mode.hasText
+      ? buildPassage(difficulty.pool, OPENING_CHARS, textRng)
+      : { text: '', lastIndex: -1 }
 
     const opponents = {
-      botWpm: levelToWpmRange(botLevel),
+      botRate: botRateRange(mode.id, botLevel),
       stumbleRate: levelToStumbleRate(botLevel),
     }
-    const estimatedSeconds = raceDistance / wpmToMps(levelToWpm(botLevel))
+    const estimatedSeconds = raceDistance / rateToMps(botRate(mode.id, botLevel), metresPerUnit)
 
     const grid = room ? room.grid : null
     const botSlots = grid ? grid.filter((id) => isBotId(id)).length : botCount
@@ -121,6 +133,8 @@ export function useRaceEngine() {
       lane: 0,
       speed: 0,
       distance: 0,
+      // Banked input: correct characters typed, or clicks made. Called
+      // `chars` throughout because that is what the wire calls it.
       chars: 0,
       finishedAt: null,
     }
@@ -168,6 +182,11 @@ export function useRaceEngine() {
     }
 
     st.current = {
+      mode,
+      // What one unit of input is worth. Five metres a character, seven a
+      // click; everything downstream multiplies by this and asks no further
+      // questions.
+      metresPerUnit,
       difficulty,
       botLevel,
       target: opening.text,
@@ -188,8 +207,11 @@ export function useRaceEngine() {
       // here. Zero offline, and almost always zero online.
       lateMs: 0,
       serverGoAt: room ? room.goAt : null,
-      firstKeyAt: null,
-      lastKeyAt: null,
+      firstInputAt: null,
+      lastInputAt: null,
+      // Every click, for the pace chart. Empty in the type test, which has
+      // the keystroke log instead.
+      clicks: [],
       lastFrameAt: null,
       lastSampleAt: 0,
       lastHudAt: 0,
@@ -205,6 +227,7 @@ export function useRaceEngine() {
 
     clearTimers()
     setConfig({
+      mode: mode.id,
       difficultyId,
       botCount: botSlots,
       botLevel,
@@ -219,6 +242,7 @@ export function useRaceEngine() {
     })
     setTarget(opening.text)
     setTyped('')
+    setClicks(0)
     setResults(null)
     setHud(readHud(st.current, performance.now()))
     setCountdown(null)
@@ -235,6 +259,8 @@ export function useRaceEngine() {
   const startOnline = useCallback(
     (room) =>
       begin({
+        // The host picked the test, same as the weather.
+        mode: room.config.mode,
         difficultyId: room.config.difficultyId,
         botLevel: room.config.botLevel,
         raceMeters: room.config.raceMeters,
@@ -331,6 +357,7 @@ export function useRaceEngine() {
     st.current = null
     setPhase('menu')
     setTyped('')
+    setClicks(0)
     setResults(null)
     setCountdown(null)
     setHud(null)
@@ -339,18 +366,24 @@ export function useRaceEngine() {
   const finish = useCallback(() => {
     const s = st.current
     if (!s || s.player.finishedAt == null) return
-    const elapsedMs = s.firstKeyAt == null ? 0 : s.lastKeyAt - s.firstKeyAt
+    const elapsedMs = Math.max(
+      s.firstInputAt == null ? 0 : s.lastInputAt - s.firstInputAt,
+      1,
+    )
     setResults({
+      mode: s.mode,
       difficulty: s.difficulty,
       standings: buildStandings(s),
       online: !!s.room,
       topSpeedKmh: Math.round(mpsToKmh(s.topSpeed)),
-      stats: computeStats({
-        keystrokes: s.keystrokes,
-        samples: s.samples,
-        target: s.target,
-        elapsedMs: Math.max(elapsedMs, 1),
-      }),
+      stats: s.mode.hasText
+        ? computeStats({
+            keystrokes: s.keystrokes,
+            samples: s.samples,
+            target: s.target,
+            elapsedMs,
+          })
+        : computeClickStats({ clicks: s.clicks, samples: s.samples, elapsedMs }),
       raceMs: s.player.finishedAt,
     })
     setPhase('results')
@@ -367,7 +400,7 @@ export function useRaceEngine() {
     // the throttle rather than a freeze.
     racer.rateHistory.push({ t: performance.now(), chars })
     racer.chars = chars
-    racer.earned = chars * METERS_PER_CHAR
+    racer.earned = chars * (st.current?.metresPerUnit ?? METERS_PER_CHAR)
     racer.lastReportMs = ms
   }, [])
 
@@ -415,8 +448,8 @@ export function useRaceEngine() {
     const gap = performance.now() - s.pausedAt
     s.goAt += gap
     s.lastFrameAt = performance.now()
-    if (s.firstKeyAt != null) s.firstKeyAt += gap
-    if (s.lastKeyAt != null) s.lastKeyAt += gap
+    if (s.firstInputAt != null) s.firstInputAt += gap
+    if (s.lastInputAt != null) s.lastInputAt += gap
     // Typing rate is read off a window of recent history, so those stamps
     // move too or the first second back reads as a second of not typing.
     // Model bots keep no history - their pace is a function of goAt, which
@@ -479,17 +512,17 @@ export function useRaceEngine() {
       const now = performance.now()
 
       if (next.length > typed.length) {
-        if (s.firstKeyAt == null) s.firstKeyAt = now
+        if (s.firstInputAt == null) s.firstInputAt = now
         for (let i = typed.length; i < next.length; i++) {
           s.keystrokes.push({
-            t: now - s.firstKeyAt,
+            t: now - s.firstInputAt,
             index: i,
             expected: s.target[i],
             actual: next[i],
             correct: next[i] === s.target[i],
           })
         }
-        s.lastKeyAt = now
+        s.lastInputAt = now
       }
 
       s.player.chars = correctPrefixLength(next, s.target)
@@ -517,9 +550,29 @@ export function useRaceEngine() {
     [typed],
   )
 
+  // The click test's throttle. One press is one unit of road, and that is
+  // the whole of it - there is nothing to get wrong, so there is no accuracy
+  // and nothing to correct.
+  const onClick = useCallback(() => {
+    const s = st.current
+    if (!s || s.mode.hasText) return
+    if (s.player.finishedAt != null || s.pausedAt != null || s.goAt == null) return
+
+    const now = performance.now()
+    if (s.firstInputAt == null) s.firstInputAt = now
+    s.lastInputAt = now
+    s.player.chars++
+    s.clicks.push({ t: now - s.firstInputAt })
+    s.rateHistory.push({ t: now, chars: s.player.chars })
+    if (s.room) s.room.net.progress(s.player.chars, s.room.net.now() - s.serverGoAt)
+    setClicks(s.player.chars)
+  }, [])
+
   return {
     phase,
     paused,
+    clicks,
+    onClick,
     pause,
     resume,
     config,
@@ -568,12 +621,12 @@ function remoteRacer(id, name, lane, accent) {
 function stepPhysics(s, dt, now) {
   const { player } = s
 
-  // --- Player: typing rate sets the target speed, the car eases toward it ---
+  // --- Player: input rate sets the target speed, the car eases toward it ---
   s.rateHistory.push({ t: now, chars: player.chars })
   pruneHistory(s.rateHistory, now)
-  const earned = player.chars * METERS_PER_CHAR
+  const earned = player.chars * s.metresPerUnit
   const targetSpeed = syncedTarget(
-    charsPerSecToMps(typingRate(s.rateHistory, now)),
+    rateToMps(inputRate(s.rateHistory, now), s.metresPerUnit),
     earned,
     player.distance,
   )
@@ -583,7 +636,7 @@ function stepPhysics(s, dt, now) {
   if (player.speed > s.topSpeed) s.topSpeed = player.speed
 
   // The race is over the instant the car touches the line - same rule as the
-  // bots. Typing stops there; anything still in the passage is simply track
+  // bots. Input stops there; anything still in the passage is simply track
   // you never needed.
   if (player.finishedAt == null && player.distance >= s.raceDistance) {
     player.distance = s.raceDistance
@@ -602,7 +655,7 @@ function stepPhysics(s, dt, now) {
       // physics, so the car has the same weight as everyone else's.
       pruneHistory(racer.rateHistory, now)
       const want = syncedTarget(
-        charsPerSecToMps(typingRate(racer.rateHistory, now)),
+        rateToMps(inputRate(racer.rateHistory, now), s.metresPerUnit),
         racer.earned,
         racer.distance,
       )
@@ -614,7 +667,7 @@ function stepPhysics(s, dt, now) {
     }
 
     // --- Bots: steady pace with their own human-ish wobble ---
-    const want = wpmToMps(racer.baseWpm) * paceMultiplier(racer, elapsed)
+    const want = rateToMps(racer.baseRate, s.metresPerUnit) * paceMultiplier(racer, elapsed)
     racer.speed = advance(racer.speed, want, dt)
     racer.distance += racer.speed * dt
     if (racer.distance >= s.raceDistance) {
@@ -625,8 +678,8 @@ function stepPhysics(s, dt, now) {
 }
 
 function sampleAndHud(s, now, setHud) {
-  if (s.firstKeyAt != null) {
-    const since = now - s.firstKeyAt
+  if (s.firstInputAt != null) {
+    const since = now - s.firstInputAt
     if (since - s.lastSampleAt >= SAMPLE_INTERVAL_MS) {
       s.lastSampleAt = since
       pushSample(s, since)
@@ -650,10 +703,12 @@ function pushSample(s, t) {
   }
   const dChars = s.player.chars - ref.chars
   const dt = t - ref.t
+  // Charted in the mode's own unit: words a minute when typing, clicks a
+  // second when clicking.
   s.samples.push({
     t,
-    wpm: dt > 0 ? Math.round(dChars / 5 / (dt / 60000)) : 0,
-    cumWpm: t > 0 ? Math.round(s.player.chars / 5 / (t / 60000)) : 0,
+    rate: rateOf(s.mode.id, dChars, dt),
+    cumRate: rateOf(s.mode.id, s.player.chars, t),
   })
 }
 
@@ -661,7 +716,7 @@ function readHud(s, now) {
   const { player } = s
   const total = s.keystrokes.length
   const correct = s.keystrokes.filter((k) => k.correct).length
-  const elapsedMs = s.firstKeyAt ? now - s.firstKeyAt : 0
+  const elapsedMs = s.firstInputAt ? now - s.firstInputAt : 0
 
   const board = rank(s).map((r, i) => ({
     id: r.id,
@@ -676,7 +731,12 @@ function readHud(s, now) {
   return {
     fps: Math.round(s.fps),
     kmh: Math.round(mpsToKmh(player.speed)),
-    wpm: elapsedMs > 0 ? Math.round(player.chars / 5 / (elapsedMs / 60000)) : 0,
+    mode: s.mode.id,
+    // The headline number, in whichever unit this mode counts in.
+    rate: rateOf(s.mode.id, player.chars, elapsedMs),
+    rateLabel: s.mode.rate,
+    units: player.chars,
+    unitLabel: s.mode.unit,
     accuracy: total ? Math.round((correct / total) * 100) : 100,
     elapsedMs,
     progress: Math.min(1, player.distance / s.raceDistance),
@@ -707,7 +767,9 @@ function buildStandings(s) {
     accent: r.accent,
     isPlayer: !!r.isPlayer,
     finishedAt: r.finishedAt,
-    targetWpm: r.targetWpm != null ? Math.round(r.targetWpm) : null,
+    // A bot's advertised pace, in the mode's unit, for the standings line.
+    pace: r.targetRate != null ? rateOf(s.mode.id, r.targetRate, 1000) : null,
+    paceLabel: s.mode.rate,
     place: i + 1,
     progress: Math.min(1, r.distance / s.raceDistance),
     gapMs: r.finishedAt != null && winnerTime != null ? r.finishedAt - winnerTime : null,

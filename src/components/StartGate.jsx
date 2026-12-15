@@ -5,7 +5,7 @@ const CAMERAS = [
 
 // Shown on the grid once the track is built: pick a camera, look around, then
 // start when you are ready.
-export default function StartGate({ cameraMode, onCamera, mirror, onMirror, onStart }) {
+export default function StartGate({ cameraMode, onCamera, mirror, onMirror, onStart, prompt }) {
   return (
     <div className="gate">
       <div className="gate__panel">
@@ -31,6 +31,8 @@ export default function StartGate({ cameraMode, onCamera, mirror, onMirror, onSt
           <input type="checkbox" checked={mirror} onChange={(e) => onMirror(e.target.checked)} />
           <span>Rear-view mirror</span>
         </label>
+
+        {prompt && <p className="gate__prompt">{prompt}</p>}
 
         <button type="button" className="btn btn--play gate__start" onClick={onStart} autoFocus>
           Start race

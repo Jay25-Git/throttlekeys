@@ -7,7 +7,7 @@
 
 // --- Client -> server -----------------------------------------------------
 export const C_READY = 'ready' // { ready: boolean }
-export const C_CONFIG = 'config' // host only: { difficultyId, raceMeters, botLevel, gridSize }
+export const C_CONFIG = 'config' // host only: { mode, difficultyId, raceMeters, botLevel, gridSize }
 export const C_PROGRESS = 'progress' // { c: correct chars, m: ms since GO }
 export const C_FINISH = 'finish' // { m: ms since GO }
 export const C_PING = 'ping' // { c: any echo token }
@@ -65,6 +65,10 @@ export const RACE_TIMEOUT_MS = 12 * 60 * 1000
 export const MAX_MESSAGE_BYTES = 512
 
 export const DEFAULT_CONFIG = {
+  // Which test the room is racing: 'type' or 'click'. The host's call, like
+  // the time of day - a grid where half the field is typing and half is
+  // clicking is two races, not one.
+  mode: 'type',
   timeOfDay: 'evening',
   difficultyId: 'medium',
   raceMeters: 1200,

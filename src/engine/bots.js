@@ -2,8 +2,10 @@ import { pickBots } from '../data/botNames.js'
 import { between, unseeded } from '../data/rng.js'
 import { advance } from './physics.js'
 
-// WPM convention: one "word" is five characters.
-export const charsPerSecond = (wpm) => (wpm * 5) / 60
+// Pace here is in units of input per second - characters in the type test,
+// clicks in the click test. Nothing below cares which: a bot that hesitates
+// hesitates the same way whether it is looking for a key or lifting a finger,
+// and every number in this file is a ratio of one pace to another.
 
 // Every random draw below goes through the generator handed to createBots, so
 // an online grid can be rebuilt identically on every screen from one seed.
@@ -11,13 +13,14 @@ const ranger = (rnd) => (min, max) => between(rnd, min, max)
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const smoothstep = (t) => t * t * (3 - 2 * t)
 
-// --- The shape of a human typist ------------------------------------------
+// --- The shape of a human at a keyboard -----------------------------------
 //
 // Nobody launches at their top speed and holds it. A real typist spends the
 // first few seconds finding the rhythm, then spends the race drifting between
 // fluent stretches and sticky ones, with the odd fumble and the occasional
-// pause on a word they have to think about. All four of those are modelled
-// here, and none of them can see where the player is.
+// pause on a word they have to think about. A clicker does all four as well,
+// for different reasons and on much the same timescale. None of them can see
+// where the player is.
 
 // Settling in: bots leave the line at roughly half pace and take this long to
 // reach their natural rhythm, so nobody rockets away at GO.
@@ -33,23 +36,23 @@ const MOOD_DRIFT = 0.19
 const STUMBLE_FACTOR = 0.3
 const THINK_FACTOR = 0.12
 
-// `field` is { botWpm: [min, max], stumbleRate } derived from the 1-100
+// `field` is { botRate: [min, max], stumbleRate } derived from the 1-100
 // opponent level, so the text tier no longer decides how fast anyone is.
 export function createBots(field, count, raceSeconds, rnd = unseeded) {
   const rand = ranger(rnd)
-  const [minWpm, maxWpm] = field.botWpm
-  const midWpm = (minWpm + maxWpm) / 2
+  const [minRate, maxRate] = field.botRate
+  const midRate = (minRate + maxRate) / 2
   const horizon = Math.max(raceSeconds * 1.9, 30)
 
   return pickBots(count, rnd).map((persona, i) => {
-    const targetWpm = rand(minWpm, maxWpm)
+    const targetRate = rand(minRate, maxRate)
     const bot = {
       id: `bot-${i}`,
       isPlayer: false,
       name: persona.name,
       accent: persona.accent,
-      targetWpm,
-      baseWpm: targetWpm,
+      targetRate,
+      baseRate: targetRate,
       chars: 0,
       distance: 0,
       speed: 0,
@@ -68,8 +71,8 @@ export function createBots(field, count, raceSeconds, rnd = unseeded) {
     // All of that costs time, which would leave every bot slower than its tier
     // advertises. Measure the actual average over a race of roughly this bot's
     // own length and scale the base speed by it, so the ladder stays honest.
-    const ownSeconds = (raceSeconds * midWpm) / targetWpm
-    bot.baseWpm = targetWpm / meanPace(bot, ownSeconds)
+    const ownSeconds = (raceSeconds * midRate) / targetRate
+    bot.baseRate = targetRate / meanPace(bot, ownSeconds)
     return bot
   })
 }
@@ -109,7 +112,7 @@ function schedulePauses(rate, horizon, rand) {
 }
 
 // Returns a speed multiplier around 1.0. Deliberately has no knowledge of the
-// player's position: the only way to beat a bot is to type faster than it.
+// player's position: the only way to beat a bot is to out-pace it.
 export function paceMultiplier(bot, elapsed) {
   let m = moodAt(bot.mood, elapsed)
 

@@ -1,6 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import '../styles/chart.css'
 
+// Pace over the course of a run: words a minute in the type test, clicks a
+// second in the click test. Same chart either way - only the unit on the
+// axis and the markers change, since a click cannot be wrong.
+
 // Geometry in viewBox units; the SVG scales to its container.
 const W = 720
 const H = 260
@@ -8,7 +12,7 @@ const PAD = { top: 24, right: 18, bottom: 34, left: 46 }
 const PLOT_W = W - PAD.left - PAD.right
 const PLOT_H = H - PAD.top - PAD.bottom
 
-export default function WpmChart({ samples, errorEvents }) {
+export default function PaceChart({ samples, errorEvents, unit = 'wpm', unitLong = 'words per minute' }) {
   const [hover, setHover] = useState(null)
   const svgRef = useRef(null)
 
@@ -53,7 +57,7 @@ export default function WpmChart({ samples, errorEvents }) {
         className="chart__svg"
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={`Line chart of typing speed. Peak ${peak.wpm} words per minute at ${peak.sec.toFixed(1)} seconds, finishing at ${last.wpm}. ${errors.length} mistakes marked.`}
+        aria-label={`Line chart of pace. Peak ${peak.rate} ${unitLong} at ${peak.sec.toFixed(1)} seconds, finishing at ${last.rate}.${errors.length ? ` ${errors.length} mistakes marked.` : ''}`}
         onMouseMove={onMove}
         onMouseLeave={() => setHover(null)}
       >
@@ -100,7 +104,7 @@ export default function WpmChart({ samples, errorEvents }) {
             key={i}
             className="chart__err"
             cx={xOf(err.sec, xMaxSec)}
-            cy={yOf(err.wpm, yMax)}
+            cy={yOf(err.rate, yMax)}
             r="4.5"
           >
             <title>{`Typed ${err.actual} instead of ${err.expected}`}</title>
@@ -108,13 +112,13 @@ export default function WpmChart({ samples, errorEvents }) {
         ))}
 
         <g className="chart__peak">
-          <circle cx={xOf(peak.sec, xMaxSec)} cy={yOf(peak.wpm, yMax)} r="4" />
+          <circle cx={xOf(peak.sec, xMaxSec)} cy={yOf(peak.rate, yMax)} r="4" />
           <text
             x={clamp(xOf(peak.sec, xMaxSec), PAD.left + 28, W - PAD.right - 28)}
-            y={yOf(peak.wpm, yMax) - 12}
+            y={yOf(peak.rate, yMax) - 12}
             textAnchor="middle"
           >
-            peak {peak.wpm}
+            peak {peak.rate}
           </text>
         </g>
 
@@ -130,7 +134,7 @@ export default function WpmChart({ samples, errorEvents }) {
             <circle
               className="chart__dot"
               cx={xOf(hover.sec, xMaxSec)}
-              cy={yOf(hover.wpm, yMax)}
+              cy={yOf(hover.rate, yMax)}
               r="5"
             />
           </g>
@@ -142,7 +146,7 @@ export default function WpmChart({ samples, errorEvents }) {
           className="chart__tooltip"
           style={{ left: `${((xOf(hover.sec, xMaxSec) / W) * 100).toFixed(2)}%` }}
         >
-          <strong>{hover.wpm} wpm</strong>
+          <strong>{hover.rate} {unit}</strong>
           <span>at {hover.sec.toFixed(1)}s</span>
         </div>
       )}
@@ -153,14 +157,14 @@ export default function WpmChart({ samples, errorEvents }) {
           <thead>
             <tr>
               <th>Time</th>
-              <th>Speed (wpm)</th>
+              <th>Speed ({unit})</th>
             </tr>
           </thead>
           <tbody>
             {points.map((p) => (
               <tr key={p.sec}>
                 <td>{p.sec.toFixed(1)}s</td>
-                <td>{p.wpm}</td>
+                <td>{p.rate}</td>
               </tr>
             ))}
           </tbody>
@@ -172,7 +176,7 @@ export default function WpmChart({ samples, errorEvents }) {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const xOf = (sec, xMaxSec) => PAD.left + (xMaxSec ? sec / xMaxSec : 0) * PLOT_W
-const yOf = (wpm, yMax) => PAD.top + PLOT_H - (yMax ? wpm / yMax : 0) * PLOT_H
+const yOf = (rate, yMax) => PAD.top + PLOT_H - (yMax ? rate / yMax : 0) * PLOT_H
 
 function buildModel(samples, errorEvents) {
   // The first second is noise while the rolling window fills up.
@@ -182,32 +186,32 @@ function buildModel(samples, errorEvents) {
   // Anchor at a standing start: the line then spans the whole race, so a
   // mistake made in the first second still lands somewhere real on it.
   const points = [
-    { sec: 0, wpm: 0 },
-    ...usable.map((s) => ({ sec: s.t / 1000, wpm: Math.max(0, s.wpm) })),
+    { sec: 0, rate: 0 },
+    ...usable.map((s) => ({ sec: s.t / 1000, rate: Math.max(0, s.rate) })),
   ]
   const xMaxSec = points[points.length - 1].sec
-  const rawMax = Math.max(...points.map((p) => p.wpm), 10)
+  const rawMax = Math.max(...points.map((p) => p.rate), 10)
   const yMax = niceCeil(rawMax)
 
-  const wpmAt = (sec) => {
+  const rateAt = (sec) => {
     let best = points[0]
     for (const p of points) if (Math.abs(p.sec - sec) < Math.abs(best.sec - sec)) best = p
-    return best.wpm
+    return best.rate
   }
 
   const errors = (errorEvents ?? []).map((e) => ({
     ...e,
     sec: e.t / 1000,
-    wpm: wpmAt(e.t / 1000),
+    rate: rateAt(e.t / 1000),
   }))
 
-  const peak = points.reduce((a, c) => (c.wpm > a.wpm ? c : a), points[0])
+  const peak = points.reduce((a, c) => (c.rate > a.rate ? c : a), points[0])
   return { points, errors, yMax, xMaxSec, peak, last: points[points.length - 1] }
 }
 
 const linePath = (points, yMax, xMaxSec) =>
   points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.sec, xMaxSec).toFixed(1)} ${yOf(p.wpm, yMax).toFixed(1)}`)
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.sec, xMaxSec).toFixed(1)} ${yOf(p.rate, yMax).toFixed(1)}`)
     .join(' ')
 
 const areaPath = (points, yMax, xMaxSec) => {

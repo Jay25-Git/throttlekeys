@@ -1,0 +1,83 @@
+/* ---- The click test's throttle ---- */
+
+.clickpad {
+  position: fixed;
+  inset: 0;
+  /* Over the canvas and under everything else. The HUD above it does not
+     take pointer events, so a click on the speedometer still reaches the
+     throttle - but the Pause button, which does, keeps working. */
+  z-index: 2;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The count, where the typing panel would be. */
+.clickpad__panel {
+  position: absolute;
+  left: 50%;
+  bottom: 2.2rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.7rem 1.6rem;
+  border-radius: 999px;
+  background: rgba(13, 14, 18, 0.72);
+  border: 1px solid var(--hairline);
+  pointer-events: none;
+}
+
+.clickpad__prompt {
+  color: var(--ink-2);
+  font-size: 1rem;
+  letter-spacing: 0.01em;
+}
+
+.clickpad__count {
+  color: var(--ink);
+  font-size: 1.9rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.clickpad__unit {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Once the race is under way the panel gets out of the way of the road. */
+.clickpad__panel--going {
+  background: rgba(13, 14, 18, 0.5);
+  padding: 0.45rem 1.1rem;
+}
+
+.clickpad__ripple {
+  position: absolute;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: -1.25rem 0 0 -1.25rem;
+  border-radius: 50%;
+  border: 2px solid var(--series-1);
+  pointer-events: none;
+  animation: clickpad-ripple 0.42s ease-out forwards;
+}
+
+@keyframes clickpad-ripple {
+  from {
+    opacity: 0.85;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clickpad__ripple {
+    animation-duration: 0.01s;
+  }
+}

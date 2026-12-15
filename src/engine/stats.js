@@ -37,10 +37,10 @@ const round = (n, places = 0) => {
   return Math.round(n * f) / f
 }
 
-// Coefficient of variation across the rolling-WPM samples, expressed so that
+// Coefficient of variation across the rolling-pace samples, expressed so that
 // 100 = perfectly even pace. Ignores the noisy first second.
 function consistencyOf(samples) {
-  const values = samples.filter((s) => s.t > 1000).map((s) => s.wpm)
+  const values = samples.filter((s) => s.t > 1000).map((s) => s.rate)
   if (values.length < 3) return null
   const mean = values.reduce((a, c) => a + c, 0) / values.length
   if (mean <= 0) return null
@@ -131,6 +131,34 @@ const displayChar = (ch) => (ch === ' ' ? '␣' : ch ?? '∅')
 
 // The strip renders keycaps, where a lone glyph for whitespace is unreadable.
 const keyLabel = (ch) => (ch === ' ' ? 'space' : ch)
+
+// --- The click test -------------------------------------------------------
+//
+// A much shorter story. There is no wrong click, so there is no accuracy, no
+// mistakes and nothing to correct - only how many, how fast, and how evenly.
+// The shape matches computeStats so the results screen can render either.
+export function computeClickStats({ clicks, samples, elapsedMs }) {
+  const seconds = Math.max(elapsedMs, 1) / 1000
+  const count = clicks.length
+
+  return {
+    cps: round(count / seconds, 2),
+    peakCps: round(peakOf(samples), 1),
+    elapsedMs,
+    clickCount: count,
+    consistency: consistencyOf(samples),
+    samples,
+    // Nothing to mark on the chart: every click counted.
+    errorEvents: [],
+  }
+}
+
+// The best rolling second of the run, which is the number a clicker cares
+// about even when the average is what wins the race.
+function peakOf(samples) {
+  const usable = samples.filter((s) => s.t > 1000).map((s) => s.rate)
+  return usable.length ? Math.max(...usable) : 0
+}
 
 export function formatTime(ms) {
   const total = ms / 1000

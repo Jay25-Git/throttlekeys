@@ -11,6 +11,9 @@ import { useMusic } from './audio/useMusic.js'
 import { useEngineSound } from './audio/useEngineSound.js'
 import { DEFAULT_PLAYLIST, DEFAULT_ROTATE_SECONDS } from './data/music.js'
 import { DEFAULT_FOV, DEFAULT_QUALITY } from './data/graphics.js'
+import { DEFAULT_MODE, getMode } from './data/modes.js'
+import ModeTabs from './components/ModeTabs.jsx'
+import ClickPad from './components/ClickPad.jsx'
 import Countdown from './components/Countdown.jsx'
 import RaceView3D from './components/RaceView3D.jsx'
 import RaceHud from './components/RaceHud.jsx'
@@ -35,6 +38,9 @@ export default function App() {
   const onTrack = ON_TRACK.includes(phase)
   const fullscreen = useFullscreen()
 
+  // Type test or click test. The race underneath is the same; this decides
+  // what the throttle is.
+  const [mode, setMode] = useState(DEFAULT_MODE)
   const [cameraMode, setCameraMode] = useState('chase')
   // The car the player drives. Held here rather than persisted: the game
   // still stores nothing between visits.
@@ -59,6 +65,7 @@ export default function App() {
   const room = useRoom({
     carId,
     carPaint,
+    mode,
     music,
     musicRotate,
     onStart: race.startOnline,
@@ -152,6 +159,10 @@ export default function App() {
     window.location.hash = '#/'
   }, [reset, room])
 
+  // During a race the mode is whatever the race was started with, which in a
+  // room is the host's choice rather than this player's tab.
+  const raceMode = getMode(race.config?.mode ?? mode)
+
   const isOnlineResult = phase === 'results' && race.results?.online
 
   return (
@@ -186,18 +197,28 @@ export default function App() {
               mirror={mirror}
               onMirror={setMirror}
               onStart={race.beginCountdown}
+              prompt={raceMode.prompt}
             />
           )}
 
           {(phase === 'countdown' || phase === 'racing') && (
             <>
               <RaceHud hud={race.hud} cameraMode={cameraMode} mirror={mirror} />
-              <TypingBox
-                target={race.target}
-                typed={race.typed}
-                onType={race.onType}
-                active={phase === 'racing'}
-              />
+              {raceMode.hasText ? (
+                <TypingBox
+                  target={race.target}
+                  typed={race.typed}
+                  onType={race.onType}
+                  active={phase === 'racing'}
+                />
+              ) : (
+                <ClickPad
+                  onClick={race.onClick}
+                  clicks={race.clicks}
+                  active={phase === 'racing' && !paused}
+                  prompt={raceMode.prompt}
+                />
+              )}
               <button className="forfeit" onClick={canPause ? pause : reset}>
                 {canPause ? 'Pause' : 'Forfeit'} <kbd>Esc</kbd>
               </button>
@@ -263,6 +284,11 @@ export default function App() {
             </div>
           </header>
 
+          {/* Directly under the header, and only where it can be acted on:
+              the legal pages and the garage are the same whichever test you
+              came for. */}
+          {phase === 'menu' && route === '/' && <ModeTabs mode={mode} onMode={setMode} />}
+
           <main className="shell__main">
             {route === '/privacy' ? (
               <PrivacyPolicy />
@@ -312,6 +338,7 @@ export default function App() {
                       carPaint={carPaint}
                       timeOfDay={timeOfDay}
                       onTimeOfDay={setTimeOfDay}
+                      mode={mode}
                       music={music}
                       onMusic={setMusic}
                       musicRotate={musicRotate}

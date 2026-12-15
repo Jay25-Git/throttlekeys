@@ -10,10 +10,21 @@ export default function RaceHud({ hud, cameraMode, mirror }) {
   return (
     <>
       <div className="hud hud--left">
-        <Speedo kmh={hud.kmh} dial={dial} stalled={hud.stalled} />
+        <Speedo
+          kmh={hud.kmh}
+          dial={dial}
+          stalled={hud.stalled}
+          hint={hud.mode === 'click' ? 'Click to accelerate' : 'Type to accelerate'}
+        />
         <div className="hud__pills">
-          <Pill label="wpm" value={hud.wpm} />
-          <Pill label="accuracy" value={`${hud.accuracy}%`} />
+          <Pill label={hud.rateLabel} value={hud.rate} />
+          {/* A click cannot be wrong, so there is no accuracy to report -
+              the count of them is the number worth watching instead. */}
+          {hud.mode === 'click' ? (
+            <Pill label={hud.unitLabel} value={hud.units} />
+          ) : (
+            <Pill label="accuracy" value={`${hud.accuracy}%`} />
+          )}
           <Pill label="time" value={formatTime(hud.elapsedMs)} />
           {hud.fps > 0 && <Pill label="fps" value={hud.fps} />}
         </div>
@@ -52,7 +63,7 @@ export default function RaceHud({ hud, cameraMode, mirror }) {
   )
 }
 
-function Speedo({ kmh, dial, stalled }) {
+function Speedo({ kmh, dial, stalled, hint }) {
   // 2px stroke on a 100-unit arc; the sweep is drawn with a dash offset.
   const R = 42
   const circumference = 2 * Math.PI * R
@@ -82,7 +93,7 @@ function Speedo({ kmh, dial, stalled }) {
         <strong>{kmh}</strong>
         <span>km/h</span>
       </div>
-      {stalled && <p className="speedo__hint">Type to accelerate</p>}
+      {stalled && <p className="speedo__hint">{hint}</p>}
     </div>
   )
 }

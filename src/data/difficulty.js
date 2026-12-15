@@ -80,12 +80,44 @@ export function levelToWpmRange(level) {
   return [Math.max(6, mid - spread), mid + spread]
 }
 
+// --- The same dial, in clicks -------------------------------------------
+//
+// Clicking is quoted in clicks per second rather than words per minute. The
+// two ends are chosen so a bot at any level covers the same ground in either
+// mode: a click is worth seven metres and a character five, so 13.5 clicks a
+// second is the same road speed as 230 words a minute.
+
+const SLOWEST_CPS = 0.9
+const FASTEST_CPS = 13.5
+
+export function levelToCps(level) {
+  return SLOWEST_CPS + (FASTEST_CPS - SLOWEST_CPS) * levelFraction(level)
+}
+
+export function levelToCpsRange(level) {
+  const mid = levelToCps(level)
+  const spread = mid * 0.11
+  return [Math.max(0.4, mid - spread), mid + spread]
+}
+
 // Quicker typists fumble less often.
 export function levelToStumbleRate(level) {
   return 0.55 - 0.46 * levelFraction(level)
 }
 
-// A plain-language read on the dial, shown under the slider.
+// A plain-language read on the dial, shown under the slider. The rungs are
+// the same height in both modes; only the names of them change.
+export function describeClickLevel(level) {
+  const l = clampLevel(level)
+  if (l <= 10) return 'One finger, no hurry'
+  if (l <= 25) return 'Casual clicker'
+  if (l <= 45) return 'Steady drumming'
+  if (l <= 60) return 'Quick fingers'
+  if (l <= 75) return 'Seriously fast'
+  if (l <= 90) return 'Competition pace'
+  return 'Not with one hand'
+}
+
 export function describeLevel(level) {
   const l = clampLevel(level)
   if (l <= 10) return 'Learning the keys'

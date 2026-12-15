@@ -1,0 +1,62 @@
+/* ---- Type test / Click test ---- */
+
+.modetabs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 auto 0.4rem;
+}
+
+.modetabs__row {
+  display: inline-flex;
+  padding: 0.25rem;
+  gap: 0.25rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+
+.modetab {
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.45rem 1.4rem;
+  cursor: pointer;
+}
+
+.modetab:hover {
+  color: var(--ink-2);
+}
+
+.modetab--on {
+  color: var(--ink);
+  background: linear-gradient(90deg, var(--series-1-deep), var(--series-1));
+}
+
+.modetabs__blurb {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+/* In the lobby the host's picker sits among the other room settings. */
+.hostset__modes {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 0.2rem;
+  gap: 0.2rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
+
+.modetab--small {
+  font-size: 0.82rem;
+  padding: 0.32rem 0.95rem;
+}

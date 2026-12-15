@@ -402,6 +402,77 @@ await page.waitForTimeout(900)
 check('the clock runs again on resume', (await clockAt()) !== frozen, `${frozen} -> ${await clockAt()}`)
 check('the typing box is live again', await page.locator('.typing__input').isEnabled())
 
+log('\n== The click test ==')
+// The last race is still running: leave it the only way out of an offline
+// race now that the corner button pauses rather than quits.
+await page.keyboard.press('Escape')
+await page.waitForSelector('.pause')
+await page.locator('.pause .btn--ghost', { hasText: 'Forfeit' }).click()
+await page.waitForSelector('.menu')
+check('two tests to choose from', (await page.locator('.modetab').count()) === 2)
+check('six text tiers in the type test', (await page.locator('.tier').count()) === 6)
+
+await page.locator('.modetab', { hasText: 'Click test' }).click()
+check('nothing to read, so nothing to pick', (await page.locator('.tier').count()) === 0)
+const levelCaption = await page.locator('.slider__caption').first().innerText()
+check('the opponent dial is quoted in clicks', /cps/.test(levelCaption), levelCaption)
+const lengthCaption = await page.locator('.slider__caption').nth(1).innerText()
+check('and so is the race length', /clicks/.test(lengthCaption), lengthCaption)
+
+await tap('Fewer opponents', 12)
+await tap('More opponents', 1)
+await setSlider(0, 20)
+await setSlider(1, 600)
+await page.locator('.btn--play').click()
+await page.waitForSelector('.gate', { timeout: 120000 })
+check('the grid says what the throttle is', (await page.locator('.gate__prompt').innerText()).includes('Click'))
+await page.locator('.gate__start').click()
+await page.waitForSelector('.countdown', { state: 'detached', timeout: 60000 })
+
+check('a click surface instead of a passage', (await page.locator('.clickpad').count()) === 1)
+check('and no typing box at all', (await page.locator('.typing__input').count()) === 0)
+
+const pad = await page.locator('.clickpad').boundingBox()
+const tapRoad = () => page.mouse.click(pad.x + pad.width / 2, pad.y + pad.height * 0.42)
+for (let i = 0; i < 14; i++) {
+  await tapRoad()
+  await page.waitForTimeout(110)
+}
+check('clicks are counted', (await page.locator('.clickpad__count').innerText()) === '14')
+const clickPills = (await page.locator('.pill').allInnerTexts()).join(' ')
+check('the HUD counts in clicks, not words', /cps/i.test(clickPills) && !/wpm/i.test(clickPills), clickPills)
+check('clicking moves the car', (await kmh()) > 30, `${await kmh()} km/h`)
+
+// The Pause button has a click surface laid over the whole window; it still
+// has to be reachable, and the race still has to stop.
+await page.locator('.forfeit').click()
+await page.waitForSelector('.pause', { timeout: 5000 })
+const heldAt = await page.locator('.clickpad__count').innerText()
+await page.mouse.click(300, 300)
+await page.waitForTimeout(300)
+check('a paused race banks nothing', (await page.locator('.clickpad__count').innerText()) === heldAt)
+await page.locator('.pause .btn--play').click()
+await page.waitForSelector('.pause', { state: 'detached' })
+
+while ((await page.locator('.clickpad').count()) > 0) {
+  await tapRoad()
+  await page.waitForTimeout(95)
+}
+await page.waitForSelector('.results', { timeout: 60000 })
+const clickStats = await page.locator('.statgrid').innerText()
+log(`  ${clickStats.split(String.fromCharCode(10)).join(' | ')}`)
+check('results lead on clicks per second', /CLICKS PER SECOND/i.test(clickStats), clickStats.slice(0, 40))
+check('no accuracy, because a click cannot be wrong', !/ACCURACY/i.test(clickStats))
+check('and no mistake breakdown', (await page.locator('.mistakes').count()) === 0)
+check('the pace chart is still drawn', (await page.locator('.chart__svg').count()) === 1)
+await page.screenshot({ path: shot('8-click-results') })
+
+// Back to the type test, and the passage comes back with it.
+await page.locator('.btn--ghost', { hasText: 'Change settings' }).click()
+await page.waitForSelector('.menu')
+await page.locator('.modetab', { hasText: 'Type test' }).click()
+check('the text tiers return', (await page.locator('.tier').count()) === 6)
+
 log('\n== Health ==')
 check('no console errors', consoleErrors.length === 0, consoleErrors.join(' / '))
 check('no failed requests', badResponses.length === 0, badResponses.join(' / '))

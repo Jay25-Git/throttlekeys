@@ -56,6 +56,14 @@ export function useRoom(handlers) {
             setRacers(msg.room.racers)
             setConfig(msg.room.config)
             setStatus('lobby')
+            // Somebody who opens a room from the Click test tab meant to
+            // race a click test. A new room starts on the server's default,
+            // so the host's own choice is pushed up the moment they land.
+            const mine = msg.room.racers.find((r) => r.id === msg.you.id)
+            if (mine?.host && live.current.mode && live.current.mode !== msg.room.config.mode) {
+              net.current?.setConfig({ mode: live.current.mode })
+              setConfig((current) => ({ ...current, mode: live.current.mode }))
+            }
           },
           roster: (msg) => {
             roster.current = msg.racers

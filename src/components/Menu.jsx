@@ -11,10 +11,9 @@ import {
   MIN_LEVEL,
   MIN_RACE_M,
   RACE_STEP_M,
-  describeLevel,
   describeRace,
-  levelToWpm,
 } from '../data/difficulty.js'
+import { describePace, describeRate, getMode } from '../data/modes.js'
 import { CARS, paintHex } from '../three/carKit.js'
 import { TIMES, TIME_IDS } from '../three/env.js'
 import MusicPicker from './MusicPicker.jsx'
@@ -24,6 +23,7 @@ import '../styles/menu.css'
 export default function Menu({
   onPlay,
   initial,
+  mode,
   onOnline,
   carId,
   carPaint,
@@ -44,6 +44,7 @@ export default function Menu({
   const [botLevel, setBotLevel] = useState(initial?.botLevel ?? DEFAULT_LEVEL)
   const [raceMeters, setRaceMeters] = useState(initial?.raceMeters ?? DEFAULT_RACE_M)
   const cardRefs = useRef([])
+  const test = getMode(mode)
 
   // Arrow keys walk the difficulty row; Enter plays straight from a card.
   const onCardKeyDown = (e, index) => {
@@ -61,6 +62,7 @@ export default function Menu({
 
   const play = () =>
     onPlay({
+      mode,
       difficultyId,
       botCount,
       botLevel,
@@ -75,7 +77,9 @@ export default function Menu({
   return (
     <div className="menu">
       <p className="menu__tagline">
-        Pick your words, set the pace, and out-type the grid to the line.
+        {test.hasText
+          ? 'Pick your words, set the pace, and out-type the grid to the line.'
+          : 'Set the pace, and out-click the grid to the line.'}
       </p>
 
       <div className="menu__play">
@@ -131,6 +135,8 @@ export default function Menu({
         </div>
       </section>
 
+      {/* Nothing to read in the click test, so nothing to choose. */}
+      {test.hasText && (
       <section className="menu__section">
         <h2 className="menu__heading">What you type</h2>
         <div className="menu__grid" role="radiogroup" aria-label="Text difficulty">
@@ -156,6 +162,7 @@ export default function Menu({
           })}
         </div>
       </section>
+      )}
 
       <section className="menu__section">
         <h2 className="menu__heading">Opponent level</h2>
@@ -167,7 +174,7 @@ export default function Menu({
           value={botLevel}
           onChange={setBotLevel}
           readout={`Level ${botLevel}`}
-          caption={`${describeLevel(botLevel)} — about ${Math.round(levelToWpm(botLevel))} wpm`}
+          caption={`${describePace(mode, botLevel)} — about ${describeRate(mode, botLevel)}`}
           format={(v) => `Level ${v}`}
         />
       </section>
@@ -183,8 +190,8 @@ export default function Menu({
           onChange={setRaceMeters}
           readout={`${(raceMeters / 1000).toFixed(1)} km`}
           caption={`${describeRace(raceMeters)} — ${raceMeters} m, roughly ${Math.round(
-            raceMeters / 5,
-          )} characters`}
+            raceMeters / test.metresPerUnit,
+          )} ${test.unit}`}
           format={(v) => `${v} metres`}
         />
       </section>

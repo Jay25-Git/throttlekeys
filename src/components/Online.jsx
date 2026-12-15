@@ -6,15 +6,15 @@ import {
   MIN_LEVEL,
   MIN_RACE_M,
   RACE_STEP_M,
-  describeLevel,
   describeRace,
-  levelToWpm,
 } from '../data/difficulty.js'
 import { GRID_MAX, GRID_MIN } from '../net/limits.js'
 import { TIMES, TIME_IDS } from '../three/env.js'
+import { MODES, MODE_IDS, describePace, describeRate, getMode } from '../data/modes.js'
 import MusicPicker from './MusicPicker.jsx'
 import GraphicsPicker from './GraphicsPicker.jsx'
 import { Slider } from './Menu.jsx'
+import '../styles/modetabs.css'
 import '../styles/online.css'
 
 // The online flow, start to grid: pick a name, open or join a room, wait for
@@ -119,8 +119,10 @@ export default function Online({
                 <span className="roomlist__who">
                   {r.host ? `${r.host}'s room` : 'Open room'}
                   <span className="roomlist__meta">
-                    {DIFFICULTIES.find((d) => d.id === r.difficultyId)?.label ?? r.difficultyId} ·{' '}
-                    {r.raceMeters} m
+                    {MODES[r.mode]?.label ?? MODES.type.label} ·{' '}
+                    {MODES[r.mode]?.hasText === false
+                      ? `${r.raceMeters} m`
+                      : `${DIFFICULTIES.find((d) => d.id === r.difficultyId)?.label ?? r.difficultyId} · ${r.raceMeters} m`}
                   </span>
                 </span>
                 <span className="roomlist__count">{r.players} in</span>
@@ -258,8 +260,11 @@ function Lobby({
             <HostSettings config={config} onChange={room.updateConfig} />
           ) : (
             <p className="online__note">
-              {DIFFICULTIES.find((d) => d.id === config.difficultyId)?.label} ·{' '}
-              {config.raceMeters} m · {config.gridSize} cars · opponent level {config.botLevel} ·{' '}
+              {getMode(config.mode).label}
+              {getMode(config.mode).hasText &&
+                ` · ${DIFFICULTIES.find((d) => d.id === config.difficultyId)?.label}`}{' '}
+              · {config.raceMeters} m · {config.gridSize} cars · opponent level{' '}
+              {config.botLevel} ·{' '}
               {TIMES[config.timeOfDay]?.label.toLowerCase() ?? config.timeOfDay}
               <br />
               The host sets these.
@@ -318,8 +323,24 @@ function HostSettings({ config, onChange }) {
   // Only the field that moved is sent. Spreading the whole config means two
   // quick edits race each other: the second one carries the first one's
   // pre-edit values and quietly undoes it. The room merges partial updates.
+  const mode = getMode(config.mode)
   return (
     <div className="hostset">
+      <div className="hostset__modes" role="radiogroup" aria-label="Game mode">
+        {MODE_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={mode.id === id}
+            className={`modetab modetab--small ${mode.id === id ? 'modetab--on' : ''}`}
+            onClick={() => onChange({ mode: id })}
+          >
+            {MODES[id].label}
+          </button>
+        ))}
+      </div>
+
       <div className="whenrow whenrow--compact" role="radiogroup" aria-label="Time of day">
         {TIME_IDS.map((id) => (
           <button
@@ -335,6 +356,8 @@ function HostSettings({ config, onChange }) {
         ))}
       </div>
 
+      {/* Nothing to read in the click test, so nothing to pick. */}
+      {mode.hasText && (
       <div className="hostset__tiers" role="radiogroup" aria-label="Text difficulty">
         {DIFFICULTIES.map((d) => (
           <button
@@ -350,6 +373,7 @@ function HostSettings({ config, onChange }) {
           </button>
         ))}
       </div>
+      )}
 
       <Slider
         label="Race length"
@@ -360,8 +384,8 @@ function HostSettings({ config, onChange }) {
         onChange={(v) => onChange({ raceMeters: v })}
         readout={`${(config.raceMeters / 1000).toFixed(1)} km`}
         caption={`${describeRace(config.raceMeters)} — roughly ${Math.round(
-          config.raceMeters / 5,
-        )} characters`}
+          config.raceMeters / mode.metresPerUnit,
+        )} ${mode.unit}`}
         format={(v) => `${v} m`}
       />
 
@@ -385,9 +409,10 @@ function HostSettings({ config, onChange }) {
         value={config.botLevel}
         onChange={(v) => onChange({ botLevel: v })}
         readout={`Level ${config.botLevel}`}
-        caption={`${describeLevel(config.botLevel)} — about ${Math.round(
-          levelToWpm(config.botLevel),
-        )} wpm. Only affects the bots.`}
+        caption={`${describePace(mode.id, config.botLevel)} — about ${describeRate(
+          mode.id,
+          config.botLevel,
+        )}. Only affects the bots.`}
         format={(v) => `Level ${v}`}
       />
     </div>

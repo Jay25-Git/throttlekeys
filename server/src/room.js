@@ -144,6 +144,7 @@ export class RaceRoom {
       players: roster.length,
       phase: meta.phase,
       host: roster.find((r) => r.host)?.name ?? '',
+      mode: meta.config.mode,
       difficultyId: meta.config.difficultyId,
       raceMeters: meta.config.raceMeters,
     }
@@ -464,11 +465,15 @@ function cleanName(raw, taken) {
 // strings it will accept; what they look like is the client's business.
 const TIMES_OF_DAY = ['morning', 'noon', 'evening', 'night']
 
+// Mirrors MODE_IDS in the game, for the same reason.
+const MODES = ['type', 'click']
+
 function sanitiseConfig(msg, current) {
   const ids = ['easy', 'medium', 'hard', 'extreme', 'hacker', 'god']
   return {
     // Undefined means "not part of this update", which is how a host can
     // move one slider without resetting the rest.
+    mode: MODES.includes(msg.mode) ? msg.mode : current.mode,
     timeOfDay: TIMES_OF_DAY.includes(msg.timeOfDay) ? msg.timeOfDay : current.timeOfDay,
     difficultyId: ids.includes(msg.difficultyId) ? msg.difficultyId : current.difficultyId,
     raceMeters: clamp(msg.raceMeters ?? current.raceMeters, 400, 4000),

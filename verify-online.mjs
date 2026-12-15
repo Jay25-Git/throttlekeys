@@ -91,6 +91,22 @@ await guest.waitForFunction(() =>
 )
 check('settings reach the other player', true)
 
+// The test itself is the host's to pick, same as the weather. Switched and
+// switched back, so the rest of this file still races the type test.
+check('the host picks the test', (await host.locator('.hostset__modes .modetab').count()) === 2)
+await host.locator('.hostset__modes .modetab', { hasText: 'Click test' }).click()
+await guest.waitForFunction(() =>
+  [...document.querySelectorAll('.online__note')].some((n) => n.textContent.includes('Click test')),
+)
+check('and everyone else is told which it is', true)
+check(
+  'the text tiers go away with it',
+  (await host.locator('.hostset__tiers').count()) === 0,
+)
+await host.locator('.hostset__modes .modetab', { hasText: 'Type test' }).click()
+await host.waitForSelector('.hostset__tiers')
+check('and come back', (await host.locator('.minitier').count()) === 6)
+
 console.log('\n== Ready, and the lights ==')
 await guest.locator('.btn', { hasText: 'Ready' }).click()
 await host.locator('.btn', { hasText: 'Ready' }).click()
