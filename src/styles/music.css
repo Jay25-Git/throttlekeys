@@ -123,6 +123,23 @@
   font-size: 0.85rem;
 }
 
+/* Where a track should begin, in seconds. */
+.music__start {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.music__from {
+  width: 4.2rem;
+  text-align: center;
+  font-size: 0.82rem;
+  padding: 0.25rem 0.35rem;
+}
+
 /* What is playing, shown on the HUD during a race. */
 .nowplaying {
   position: fixed;

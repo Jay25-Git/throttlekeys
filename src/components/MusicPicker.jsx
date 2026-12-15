@@ -1,20 +1,26 @@
 import {
   MAX_ROTATE_SECONDS,
+  MAX_START_SECONDS,
   MIN_ROTATE_SECONDS,
   TRACKS,
+  cleanStart,
+  formatSeconds,
   trackById,
 } from '../data/music.js'
 import '../styles/music.css'
 
-// Pick the tracks and the order they play in.
+// Pick the tracks, the order they play in, and where each one starts.
 //
-// Used twice: on the menu, where it edits your own race, and in a room, where
-// only the host can change it and everyone else sees what was chosen. The
-// read-only form is the same list, which matters - a guest should be able to
-// see the running order, not just a count.
+// The start time is per track and is the second playback begins at, so a song
+// with a long intro can be cued straight to the part worth driving to. It is
+// kept with the track rather than applied globally - the running order is a
+// list of `{ id, start }`.
+//
+// Everyone sets their own: in a room this edits your soundtrack only, not the
+// host's, which is why there is nothing here to send anywhere.
 export default function MusicPicker({ playlist, rotate, onPlaylist, onRotate, readOnly = false }) {
-  const chosen = playlist.filter((id) => trackById(id))
-  const rest = TRACKS.filter((t) => !chosen.includes(t.id))
+  const chosen = playlist.filter((entry) => trackById(entry.id))
+  const rest = TRACKS.filter((t) => !chosen.some((entry) => entry.id === t.id))
 
   const move = (from, to) => {
     if (to < 0 || to >= chosen.length) return
@@ -24,14 +30,22 @@ export default function MusicPicker({ playlist, rotate, onPlaylist, onRotate, re
     onPlaylist(next)
   }
 
+  const setStart = (index, value) => {
+    onPlaylist(
+      chosen.map((entry, i) =>
+        i === index ? { ...entry, start: value === '' ? 0 : cleanStart(value) } : entry,
+      ),
+    )
+  }
+
   if (readOnly) {
     return (
       <div className="music">
         {chosen.length === 0 ? (
-          <p className="music__empty">The host has not picked any music.</p>
+          <p className="music__empty">No music picked.</p>
         ) : (
           <ol className="music__order">
-            {chosen.map((id, i) => {
+            {chosen.map(({ id, start }, i) => {
               const track = trackById(id)
               return (
                 <li key={id} className="music__row">
@@ -39,6 +53,7 @@ export default function MusicPicker({ playlist, rotate, onPlaylist, onRotate, re
                   <span className="music__title">
                     {track.title} <span className="music__artist">{track.artist}</span>
                   </span>
+                  {start > 0 && <span className="music__artist">from {formatSeconds(start)}</span>}
                 </li>
               )
             })}
@@ -57,7 +72,7 @@ export default function MusicPicker({ playlist, rotate, onPlaylist, onRotate, re
     <div className="music">
       {chosen.length > 0 && (
         <ol className="music__order">
-          {chosen.map((id, i) => {
+          {chosen.map(({ id, start }, i) => {
             const track = trackById(id)
             return (
               <li key={id} className="music__row">
@@ -65,6 +80,23 @@ export default function MusicPicker({ playlist, rotate, onPlaylist, onRotate, re
                 <span className="music__title">
                   {track.title} <span className="music__artist">{track.artist}</span>
                 </span>
+                <label className="music__start">
+                  <span>from</span>
+                  <input
+                    type="number"
+                    className="field__input music__from"
+                    min={0}
+                    max={MAX_START_SECONDS}
+                    step={5}
+                    // Blank rather than 0, so an untouched track reads as
+                    // "from the beginning" instead of a setting someone made.
+                    value={start > 0 ? start : ''}
+                    placeholder="0"
+                    aria-label={`Start ${track.title} at, in seconds`}
+                    onChange={(e) => setStart(i, e.target.value)}
+                  />
+                  <span>{start > 0 ? `s · ${formatSeconds(start)}` : 's'}</span>
+                </label>
                 <span className="music__controls">
                   <button
                     type="button"
@@ -88,7 +120,7 @@ export default function MusicPicker({ playlist, rotate, onPlaylist, onRotate, re
                     type="button"
                     className="music__btn music__btn--drop"
                     aria-label={`Remove ${track.title}`}
-                    onClick={() => onPlaylist(chosen.filter((x) => x !== id))}
+                    onClick={() => onPlaylist(chosen.filter((entry) => entry.id !== id))}
                   >
                     ×
                   </button>
@@ -106,7 +138,7 @@ export default function MusicPicker({ playlist, rotate, onPlaylist, onRotate, re
               key={track.id}
               type="button"
               className="music__add"
-              onClick={() => onPlaylist([...chosen, track.id])}
+              onClick={() => onPlaylist([...chosen, { id: track.id, start: 0 }])}
             >
               + {track.title}
             </button>

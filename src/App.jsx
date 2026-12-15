@@ -8,6 +8,7 @@ import Backdrop from './components/Backdrop.jsx'
 import { DEFAULT_CAR, isCarId } from './three/carKit.js'
 import { DEFAULT_TIME } from './three/env.js'
 import { useMusic } from './audio/useMusic.js'
+import { useEngineSound } from './audio/useEngineSound.js'
 import { DEFAULT_PLAYLIST, DEFAULT_ROTATE_SECONDS } from './data/music.js'
 import Countdown from './components/Countdown.jsx'
 import RaceView3D from './components/RaceView3D.jsx'
@@ -41,6 +42,7 @@ export default function App() {
   const [music, setMusic] = useState(DEFAULT_PLAYLIST)
   const [musicRotate, setMusicRotate] = useState(DEFAULT_ROTATE_SECONDS)
   const soundtrack = useMusic()
+  const engine = useEngineSound()
   const [mirror, setMirror] = useState(false)
   const route = useHashRoute()
   const [consent, setConsent] = useState(readConsent)
@@ -84,6 +86,21 @@ export default function App() {
     if (racing) startMusic(raceMusic, raceRotate)
     else stopMusic()
   }, [racing, raceMusic, raceRotate, startMusic, stopMusic])
+
+  // The engine runs for exactly as long as the race does.
+  const { start: startEngine, stop: stopEngine, update: updateEngine } = engine
+  useEffect(() => {
+    if (racing) startEngine()
+    else stopEngine()
+  }, [racing, startEngine, stopEngine])
+
+  // Feed it the car. The HUD already carries speed, and knows whether the
+  // player is still earning road - which is the throttle.
+  const kmh = race.hud?.kmh ?? 0
+  const onThrottle = !race.hud?.stalled && kmh > 0
+  useEffect(() => {
+    updateEngine(kmh, onThrottle)
+  }, [kmh, onThrottle, updateEngine])
 
   // F5 and F2 are browser shortcuts, so they have to be claimed explicitly.
   useEffect(() => {

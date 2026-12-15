@@ -101,6 +101,12 @@ await page.locator('[aria-label="Remove Metamorphosis"]').click()
 check('and removed again', (await queued()).length === 1, (await queued()).join(' | '))
 await page.locator('.music__secs').fill('15')
 check('rotation accepts an interval', (await page.locator('.music__secs').inputValue()) === '15')
+await page.locator('.music__from').first().fill('45')
+check(
+  'a track can be started partway in',
+  (await page.locator('.music__row').first().innerText()).includes('0:45'),
+  await page.locator('.music__row').first().innerText(),
+)
 await tap('Fewer opponents', 12)
 check('clamps at 2 opponents', (await page.locator('.stepper__value strong').innerText()) === '2')
 await tap('More opponents', 20)

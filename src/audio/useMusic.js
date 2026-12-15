@@ -13,6 +13,16 @@ import { cleanPlaylist, cleanRotate, fileFor, trackById } from '../data/music.js
 
 const VOLUME = 0.55
 
+// How long a track takes to fade out before the next one starts, and to fade
+// up once it has. Short enough not to feel like a pause, long enough that the
+// cut is never heard.
+const FADE_OUT_MS = 700
+const FADE_IN_MS = 900
+
+// A track whose own timer is about to swap it also fades, so the rotation has
+// to begin its fade before the interval is up rather than at it.
+const fadeLead = (ms) => Math.max(0, ms - FADE_OUT_MS)
+
 export function useMusic() {
   const audioRef = useRef(null)
   const timerRef = useRef(null)
@@ -38,32 +48,82 @@ export function useMusic() {
     timerRef.current = null
   }
 
-  const playAt = useCallback((position) => {
+  // Ramp the volume over `ms` and resolve when it gets there. Each ramp
+  // cancels the one before it, so a track skipped mid-fade does not end up
+  // with two of these fighting over the same element.
+  const fadeRef = useRef(0)
+  const fade = useCallback((to, ms) => {
     const audio = audioRef.current
-    const { playlist, rotate } = settings.current
-    if (!audio || !playlist.length) return
-
-    indexRef.current = ((position % playlist.length) + playlist.length) % playlist.length
-    const id = playlist[indexRef.current]
-    audio.src = fileFor(id)
-    audio.currentTime = 0
-    // A refused play is not an error worth shouting about: the player simply
-    // gets a quiet race.
-    audio.play?.().catch(() => {})
-    setNowPlaying(trackById(id) ?? null)
-
-    stopTimer()
-    if (rotate > 0) {
-      timerRef.current = setTimeout(() => playAt(indexRef.current + 1), rotate * 1000)
+    if (!audio) return Promise.resolve()
+    const token = ++fadeRef.current
+    const from = audio.volume
+    const started = performance.now()
+    if (ms <= 0 || from === to) {
+      audio.volume = to
+      return Promise.resolve()
     }
+    return new Promise((resolve) => {
+      const step = () => {
+        if (fadeRef.current !== token) return resolve() // superseded
+        const t = Math.min(1, (performance.now() - started) / ms)
+        // Ease out: the last of a fade is the part you would otherwise hear.
+        audio.volume = Math.max(0, Math.min(1, from + (to - from) * (1 - (1 - t) ** 2)))
+        if (t < 1) requestAnimationFrame(step)
+        else resolve()
+      }
+      requestAnimationFrame(step)
+    })
   }, [])
+
+  const playAt = useCallback(
+    async (position, { fadeOutFirst = true } = {}) => {
+      const audio = audioRef.current
+      const { playlist, rotate } = settings.current
+      if (!audio || !playlist.length) return
+
+      stopTimer()
+      if (fadeOutFirst && !audio.paused) await fade(0, FADE_OUT_MS)
+
+      indexRef.current = ((position % playlist.length) + playlist.length) % playlist.length
+      const { id, start } = playlist[indexRef.current]
+      audio.src = fileFor(id)
+      // Nothing has loaded yet, so this is not a seek: it sets the position
+      // playback will begin from once the file arrives.
+      audio.currentTime = start
+      if (start > 0) {
+        // A start time past the end of the track would finish it the instant
+        // it began, and the running order would spin through itself.
+        audio.addEventListener(
+          'loadedmetadata',
+          () => {
+            if (audio.duration && start >= audio.duration - 1) audio.currentTime = 0
+          },
+          { once: true },
+        )
+      }
+      audio.volume = 0
+      // A refused play is not an error worth shouting about: the player simply
+      // gets a quiet race.
+      audio.play?.().catch(() => {})
+      setNowPlaying(trackById(id) ?? null)
+      fade(VOLUME, FADE_IN_MS)
+
+      if (rotate > 0) {
+        // Start the handover early so the fade finishes on the interval
+        // rather than beginning on it.
+        timerRef.current = setTimeout(() => playAt(indexRef.current + 1), fadeLead(rotate * 1000))
+      }
+    },
+    [fade],
+  )
 
   // When a track runs out on its own, move on. Only relevant when there is no
   // rotation timer; with one, the timer gets there first.
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
-    const onEnded = () => playAt(indexRef.current + 1)
+    // Already silent, so there is nothing left to fade out of.
+    const onEnded = () => playAt(indexRef.current + 1, { fadeOutFirst: false })
     audio.addEventListener('ended', onEnded)
     return () => audio.removeEventListener('ended', onEnded)
   }, [playAt])
@@ -87,22 +147,23 @@ export function useMusic() {
     (playlist, rotateSeconds) => {
       configure(playlist, rotateSeconds)
       if (!settings.current.playlist.length) return
-      playAt(0)
+      playAt(0, { fadeOutFirst: false })
     },
     [configure, playAt],
   )
 
-  const stop = useCallback(() => {
+  const stop = useCallback(async () => {
     stopTimer()
     const audio = audioRef.current
-    if (audio) {
-      audio.pause()
-      // Let go of the file as well as the sound.
-      audio.removeAttribute('src')
-      audio.load()
-    }
+    if (!audio) return
+    if (!audio.paused) await fade(0, FADE_OUT_MS)
+    audio.pause()
+    // Let go of the file as well as the sound.
+    audio.removeAttribute('src')
+    audio.load()
+    audio.volume = VOLUME
     setNowPlaying(null)
-  }, [])
+  }, [fade])
 
   const skip = useCallback(() => playAt(indexRef.current + 1), [playAt])
 
