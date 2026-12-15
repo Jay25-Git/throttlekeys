@@ -1,0 +1,148 @@
+/* ---- Music picker ---- */
+
+.music {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: left;
+}
+
+.music__order {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  counter-reset: track;
+}
+
+.music__row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+
+.music__n {
+  width: 1.4rem;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.music__title {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.music__artist {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.music__controls {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.music__btn {
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 0.45rem;
+  padding: 0.3rem 0.5rem;
+  cursor: pointer;
+}
+
+.music__btn:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.music__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.music__btn--drop:hover {
+  border-color: var(--series-1);
+  color: var(--series-1);
+}
+
+/* The tracks not yet in the running order. */
+.music__pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.music__add {
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px dashed var(--hairline);
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+
+.music__add:hover {
+  color: var(--ink);
+  border-color: var(--series-1);
+}
+
+.music__rotate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.music__secs {
+  width: 5.5rem;
+  text-align: center;
+}
+
+.music__empty,
+.music__note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* What is playing, shown on the HUD during a race. */
+.nowplaying {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(13, 14, 18, 0.72);
+  border: 1px solid var(--hairline);
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  pointer-events: none;
+}
+
+.nowplaying__dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--series-1);
+}

@@ -91,6 +91,26 @@ the bar is held briefly to stay readable.) Nothing moves until you press
 **Start race** on the grid, where you can also pick a camera and turn the mirror
 on.
 
+## Music
+
+Eleven tracks in `public/music/`, off by default. Queue the ones you want in
+the order you want them, and optionally set **change song every N seconds**;
+leave that blank and each track plays to the end. The running order and the
+timer are both available on the menu and inside a room.
+
+**In a room, music is per player.** Everyone picks their own and nobody else
+hears it, so it never goes near the server - which means no running order to
+keep in sync, no host authority to arbitrate, and one less thing that can
+disagree between two screens.
+
+Tracks are fetched only when one is about to play. They are several megabytes
+each and loading eleven up front would cost more than the rest of the game
+put together, so a race with no music queued downloads nothing.
+
+> **Licence.** These are commercial recordings taken from YouTube. The credits
+> page lists each source, but a credit is not a licence: a build that serves
+> ads alongside them is infringing.
+
 ## Racing other people
 
 **Play** races the bots. **Race other people** opens a room with a four-letter

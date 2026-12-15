@@ -293,3 +293,13 @@
     display: none;
   }
 }
+
+/* Music inside the room settings, host and guest alike. */
+.hostset__music,
+.online__music {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+}

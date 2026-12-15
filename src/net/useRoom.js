@@ -73,6 +73,10 @@ export function useRoom(handlers) {
               cars,
               carId: live.current.carId,
               carPaint: live.current.carPaint,
+              // Music never goes through the room: each player hears their
+              // own, so it rides along from here rather than from the config.
+              music: live.current.music,
+              musicRotate: live.current.musicRotate,
               seed: msg.seed,
               botSeed: msg.botSeed,
               goAt: msg.goAt,
@@ -137,6 +141,15 @@ export function useRoom(handlers) {
     join,
     leave,
     setReady: useCallback((value) => net.current?.ready(value), []),
-    updateConfig: useCallback((changes) => net.current?.setConfig(changes), []),
+    // Applied locally at once as well as sent.
+    //
+    // The room echoes the merged config back, but that is a round trip away -
+    // and a control that builds on the previous value, like adding a second
+    // track to a running order, would read the stale one and send a list with
+    // the first track missing. The echo still arrives and still wins.
+    updateConfig: useCallback((changes) => {
+      setConfig((current) => ({ ...current, ...changes }))
+      net.current?.setConfig(changes)
+    }, []),
   }
 }

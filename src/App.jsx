@@ -7,6 +7,8 @@ import Garage from './components/Garage.jsx'
 import Backdrop from './components/Backdrop.jsx'
 import { DEFAULT_CAR, isCarId } from './three/carKit.js'
 import { DEFAULT_TIME } from './three/env.js'
+import { useMusic } from './audio/useMusic.js'
+import { DEFAULT_PLAYLIST, DEFAULT_ROTATE_SECONDS } from './data/music.js'
 import Countdown from './components/Countdown.jsx'
 import RaceView3D from './components/RaceView3D.jsx'
 import RaceHud from './components/RaceHud.jsx'
@@ -36,6 +38,9 @@ export default function App() {
   const [carId, setCarId] = useState(DEFAULT_CAR)
   const [carPaint, setCarPaint] = useState('factory')
   const [timeOfDay, setTimeOfDay] = useState(DEFAULT_TIME)
+  const [music, setMusic] = useState(DEFAULT_PLAYLIST)
+  const [musicRotate, setMusicRotate] = useState(DEFAULT_ROTATE_SECONDS)
+  const soundtrack = useMusic()
   const [mirror, setMirror] = useState(false)
   const route = useHashRoute()
   const [consent, setConsent] = useState(readConsent)
@@ -45,6 +50,8 @@ export default function App() {
   const room = useRoom({
     carId,
     carPaint,
+    music,
+    musicRotate,
     onStart: race.startOnline,
     onProgress: race.onRemoteProgress,
     onFinished: race.onRemoteFinish,
@@ -65,6 +72,18 @@ export default function App() {
     clearConsent()
     setConsent(null)
   }, [])
+
+  // The soundtrack belongs to the race, not to the site: it starts when the
+  // lights go out and stops at the results. The race's own config is used
+  // rather than the menu state, because in a room the host chose it.
+  const racing = phase === 'racing'
+  const raceMusic = race.config?.music
+  const raceRotate = race.config?.musicRotate
+  const { start: startMusic, stop: stopMusic } = soundtrack
+  useEffect(() => {
+    if (racing) startMusic(raceMusic, raceRotate)
+    else stopMusic()
+  }, [racing, raceMusic, raceRotate, startMusic, stopMusic])
 
   // F5 and F2 are browser shortcuts, so they have to be claimed explicitly.
   useEffect(() => {
@@ -142,6 +161,13 @@ export default function App() {
               <button className="forfeit" onClick={reset}>
                 Forfeit <kbd>Esc</kbd>
               </button>
+              {soundtrack.nowPlaying && (
+                <p className="nowplaying">
+                  <span className="nowplaying__dot" aria-hidden="true" />
+                  {soundtrack.nowPlaying.title}
+                  <span className="music__artist">{soundtrack.nowPlaying.artist}</span>
+                </p>
+              )}
             </>
           )}
 
@@ -214,6 +240,10 @@ export default function App() {
                     <Online
                       room={room}
                       initialCode={online.code}
+                      music={music}
+                      onMusic={setMusic}
+                      musicRotate={musicRotate}
+                      onMusicRotate={setMusicRotate}
                       onExit={() => {
                         room.leave()
                         window.location.hash = '#/'
@@ -227,6 +257,10 @@ export default function App() {
                       carPaint={carPaint}
                       timeOfDay={timeOfDay}
                       onTimeOfDay={setTimeOfDay}
+                      music={music}
+                      onMusic={setMusic}
+                      musicRotate={musicRotate}
+                      onMusicRotate={setMusicRotate}
                       onGarage={() => {
                         window.location.hash = '#/garage'
                       }}

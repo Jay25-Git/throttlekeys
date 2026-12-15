@@ -87,6 +87,20 @@ if (await page.locator('.consent').count()) {
 log('\n== Menu ==')
 check('6 difficulty cards', (await page.locator('.tier').count()) === 6)
 check('default 3 opponents', (await page.locator('.stepper__value strong').innerText()) === '3')
+
+// --- Music ---
+check('every track is offered', (await page.locator('.music__add').count()) === 11)
+await page.locator('.music__add', { hasText: 'Gas Gas Gas' }).click()
+await page.locator('.music__add', { hasText: 'Metamorphosis' }).click()
+const queued = async () =>
+  (await page.locator('.music__order .music__title').allInnerTexts()).map((t) => t.split(String.fromCharCode(10))[0])
+check('tracks queue in the order picked', (await queued()).length === 2, (await queued()).join(' | '))
+await page.locator('[aria-label="Move Metamorphosis earlier"]').click()
+check('and can be reordered', (await queued())[0].startsWith('Metamorphosis'), (await queued()).join(' | '))
+await page.locator('[aria-label="Remove Metamorphosis"]').click()
+check('and removed again', (await queued()).length === 1, (await queued()).join(' | '))
+await page.locator('.music__secs').fill('15')
+check('rotation accepts an interval', (await page.locator('.music__secs').inputValue()) === '15')
 await tap('Fewer opponents', 12)
 check('clamps at 2 opponents', (await page.locator('.stepper__value strong').innerText()) === '2')
 await tap('More opponents', 20)

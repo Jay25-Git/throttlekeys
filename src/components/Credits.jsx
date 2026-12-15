@@ -1,5 +1,6 @@
 import LegalPage from './LegalPage.jsx'
 import { CARS, CAR_IDS } from '../three/carKit.js'
+import { TRACKS } from '../data/music.js'
 import { STUDIO } from './SiteFooter.jsx'
 
 // Who made what.
@@ -59,6 +60,22 @@ export default function Credits() {
         })}
       </ul>
 
+      <h3>Music</h3>
+      <p>
+        None of the music is ours. Each track is listed with where it was
+        taken from.
+      </p>
+      <ul>
+        {TRACKS.map((track) => (
+          <li key={track.id}>
+            <strong>{track.title}</strong> — {track.artist},{' '}
+            <a href={track.source} target="_blank" rel="noreferrer noopener">
+              source
+            </a>
+          </li>
+        ))}
+      </ul>
+
       <h3>Everything else in the world</h3>
       <ul>
         <li>
@@ -97,8 +114,9 @@ export default function Credits() {
 
       <h3>If something here is wrong</h3>
       <p>
-        If you made one of these models and this page does not say so, tell us
-        and it will be corrected or the model removed.
+        If you made one of these models or own one of these recordings and
+        this page does not say so, or you would rather it was not here at all,
+        tell us and it will be corrected or removed.
       </p>
     </LegalPage>
   )

@@ -5,6 +5,7 @@ import { laneAccent } from '../data/botNames.js'
 import { makeRng, unseeded } from '../data/rng.js'
 import { DEFAULT_CAR, assignBotCars, isCarId, paintHex } from '../three/carKit.js'
 import { timeOrDefault } from '../three/env.js'
+import { cleanPlaylist, cleanRotate } from '../data/music.js'
 import { createBots, paceMultiplier } from './bots.js'
 import { computeStats } from './stats.js'
 import {
@@ -77,6 +78,8 @@ export function useRaceEngine() {
     // The car the player picked in the garage; the grid fills out around it.
     const carId = isCarId(options.carId) ? options.carId : DEFAULT_CAR
     const timeOfDay = timeOrDefault(options.timeOfDay)
+    const music = cleanPlaylist(options.music)
+    const musicRotate = cleanRotate(options.musicRotate)
     // The paint picked in the garage is the player's colour everywhere: on
     // the car, on the leaderboard dot and in the standings.
     const accent = `#${paintHex(options.carPaint, carId).toString(16).padStart(6, '0')}`
@@ -196,7 +199,16 @@ export function useRaceEngine() {
     }
 
     clearTimers()
-    setConfig({ difficultyId, botCount: botSlots, botLevel, raceMeters, carId, timeOfDay })
+    setConfig({
+      difficultyId,
+      botCount: botSlots,
+      botLevel,
+      raceMeters,
+      carId,
+      timeOfDay,
+      music,
+      musicRotate,
+    })
     setTarget(opening.text)
     setTyped('')
     setResults(null)
@@ -223,6 +235,9 @@ export function useRaceEngine() {
         carPaint: room.carPaint,
         // The host decides what time of day the room races at.
         timeOfDay: room.config.timeOfDay,
+        // Each player's own, not the room's.
+        music: room.music,
+        musicRotate: room.musicRotate,
         room,
       }),
     [begin],

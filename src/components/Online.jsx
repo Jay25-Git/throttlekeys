@@ -12,13 +12,14 @@ import {
 } from '../data/difficulty.js'
 import { GRID_MAX, GRID_MIN } from '../net/limits.js'
 import { TIMES, TIME_IDS } from '../three/env.js'
+import MusicPicker from './MusicPicker.jsx'
 import { Slider } from './Menu.jsx'
 import '../styles/online.css'
 
 // The online flow, start to grid: pick a name, open or join a room, wait for
 // the others, tick ready. The socket itself lives above this in useRoom, so
 // this component can unmount at the green light without hanging up.
-export default function Online({ room, initialCode, onExit }) {
+export default function Online({ room, initialCode, music, onMusic, musicRotate, onMusicRotate, onExit }) {
   const [name, setName] = useState('')
   const [code, setCode] = useState(initialCode ?? '')
   const { status, you, racers, config, error } = room
@@ -37,7 +38,16 @@ export default function Online({ room, initialCode, onExit }) {
   }, [refreshRooms])
 
   if (status === 'lobby' || status === 'racing') {
-    return <Lobby room={room} onExit={onExit} />
+    return (
+      <Lobby
+        room={room}
+        music={music}
+        onMusic={onMusic}
+        musicRotate={musicRotate}
+        onMusicRotate={onMusicRotate}
+        onExit={onExit}
+      />
+    )
   }
 
   const trimmed = name.trim()
@@ -151,7 +161,7 @@ export default function Online({ room, initialCode, onExit }) {
   )
 }
 
-function Lobby({ room, onExit }) {
+function Lobby({ room, music, onMusic, musicRotate, onMusicRotate, onExit }) {
   const { code, you, racers, config } = room
   const [copied, setCopied] = useState(false)
   const me = racers.find((r) => r.id === you?.id)
@@ -229,6 +239,20 @@ function Lobby({ room, onExit }) {
           )}
         </section>
       )}
+
+      <section className="online__section">
+        <h3 className="online__heading">Your music</h3>
+        <p className="online__note">
+          Yours alone - everyone in the room picks their own, and nobody else
+          hears it.
+        </p>
+        <MusicPicker
+          playlist={music}
+          rotate={musicRotate}
+          onPlaylist={onMusic}
+          onRotate={onMusicRotate}
+        />
+      </section>
 
       <div className="online__actions">
         <button

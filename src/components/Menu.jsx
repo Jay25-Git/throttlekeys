@@ -17,6 +17,7 @@ import {
 } from '../data/difficulty.js'
 import { CARS, paintHex } from '../three/carKit.js'
 import { TIMES, TIME_IDS } from '../three/env.js'
+import MusicPicker from './MusicPicker.jsx'
 import '../styles/menu.css'
 
 export default function Menu({
@@ -27,6 +28,10 @@ export default function Menu({
   carPaint,
   timeOfDay,
   onTimeOfDay,
+  music,
+  onMusic,
+  musicRotate,
+  onMusicRotate,
   onGarage,
 }) {
   const [difficultyId, setDifficultyId] = useState(initial?.difficultyId ?? 'medium')
@@ -50,7 +55,17 @@ export default function Menu({
   }
 
   const play = () =>
-    onPlay({ difficultyId, botCount, botLevel, raceMeters, carId, carPaint, timeOfDay })
+    onPlay({
+      difficultyId,
+      botCount,
+      botLevel,
+      raceMeters,
+      carId,
+      carPaint,
+      timeOfDay,
+      music,
+      musicRotate,
+    })
 
   return (
     <div className="menu">
@@ -80,6 +95,16 @@ export default function Menu({
           <span className="carpick__name">{CARS[carId].label}</span>
           <span className="carpick__go">Change</span>
         </button>
+      </section>
+
+      <section className="menu__section">
+        <h2 className="menu__heading">Music</h2>
+        <MusicPicker
+          playlist={music}
+          rotate={musicRotate}
+          onPlaylist={onMusic}
+          onRotate={onMusicRotate}
+        />
       </section>
 
       <section className="menu__section">
