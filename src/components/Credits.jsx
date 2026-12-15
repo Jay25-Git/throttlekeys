@@ -90,6 +90,18 @@ export default function Credits() {
           <strong>The passages you type</strong> — 1,030 sentences written for
           the game.
         </li>
+        <li>
+          <strong>The trees at God level</strong> — the <em>Twenty Trees</em>
+          kit for three.js, used unchanged and loaded only when that setting
+          is on. It grows each tree branch by branch and animates the crown in
+          the shader; nothing else on this page comes close to it. Its own
+          licence travels with the file in{' '}
+          <code>src/three/god/twentyTrees.js</code>.
+        </li>
+        <li>
+          <strong>The grass at God level</strong> — blade shape and wind from
+          a grass kit supplied for the game, re-laid along the road.
+        </li>
       </ul>
 
       <h3>Built with</h3>

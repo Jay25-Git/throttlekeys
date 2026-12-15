@@ -26,6 +26,7 @@ import {
   needsRebuild,
   qualityOrDefault,
 } from '../data/graphics.js'
+import { loadGodLevel } from './god/index.js'
 
 // How much wider the view goes at full speed, and how much wider again the
 // bonnet camera sits. Both are relative to whatever field of view the player
@@ -94,6 +95,10 @@ export default class RaceScene {
     this.world = null
     this.birds = null
     this.air = null
+    // The God-level pack: downloaded the first time that setting is used,
+    // and null for everybody who never touches it.
+    this.god = null
+    this.dust = null
     this.track = null
     this.cars = new Map()
     this.prevSpeeds = new Map()
@@ -132,6 +137,7 @@ export default class RaceScene {
     const steps = [
       // Only the models this grid actually uses are fetched.
       ['Rolling out the cars', () => preloadCars([...new Set(racers.map((r) => r.carId))])],
+      ['Waking the world up', () => this.loadGod()],
       ['Laying the road', () => {
         this.track = createTrack({ raceDistance: state.raceDistance })
         state.track = this.track
@@ -190,12 +196,21 @@ export default class RaceScene {
   // The world as this quality wants it. Also used when the quality changes
   // mid-race: the city's density and the road's texture are baked in here,
   // so the only way to change them is to lay the track again.
+  // God level arrives in its own bundle. Nothing else waits on this, and on
+  // every other setting it resolves without a network request.
+  async loadGod() {
+    if (!QUALITY[this.quality].livingTrees || this.god) return
+    this.god = await loadGodLevel()
+  }
+
   createWorld() {
     this.world = buildWorld(this.scene, {
       raceDistance: this.state.raceDistance,
       laneXs: this.laneXs,
       track: this.track,
       quality: this.quality,
+      god: this.god,
+      renderer: this.renderer,
     })
     // The time of day is chosen before the world exists, so the city has to
     // be told once it does - otherwise night falls on everything except the
@@ -272,26 +287,43 @@ export default class RaceScene {
     }
   }
 
-  // Streaking air and exhaust flame: Extreme only, and cheap enough that the
-  // setting people turn on for the look is not the one that costs them it.
+  // Streaking air and exhaust flame: Extreme and up, and cheap enough that
+  // the setting people turn on for the look is not the one that costs them
+  // it. Road grit is God level only, and needs its pack loaded first.
   applyEffects() {
-    const want = QUALITY[this.quality].effects
-    if (want && !this.air) this.air = new SpeedAir(this.scene)
+    const q = QUALITY[this.quality]
+    const want = q.effects
+    if (want && !this.air) this.air = new SpeedAir(this.scene, { dense: !!q.livingTrees })
     if (!want && this.air) {
       this.air.dispose()
       this.air = null
     }
-    for (const car of this.cars.values()) {
+    if (q.dust && this.god && !this.dust) this.dust = new this.god.RoadDust(this.scene)
+    // Thicker air is a different pool, not a louder one.
+    if (want && this.air && this.air.dense !== !!q.livingTrees) {
+      this.air.dispose()
+      this.air = new SpeedAir(this.scene, { dense: !!q.livingTrees })
+    }
+    if ((!q.dust || !this.god) && this.dust) {
+      this.dust.dispose()
+      this.dust = null
+    }
+    const playerId = this.state?.player?.id
+    for (const [id, car] of this.cars) {
       const has = !!car.userData.flames
-      if (want && !has) addExhaust(car)
-      else if (!want && has) disposeExhaust(car)
+      const wantsLight = !!q.livingTrees && id === playerId
+      // A car whose pipes need a light adding or taking away is rebuilt
+      // rather than patched: there are four cones and one lamp in it.
+      if (has && want && !!car.userData.exhaustLight !== wantsLight) disposeExhaust(car)
+      if (want && !car.userData.flames) addExhaust(car, { light: wantsLight })
+      else if (!want && car.userData.flames) disposeExhaust(car)
     }
   }
 
   // Everything the renderer can be told straight away is; the city's density
   // and the road's texture mean laying the track again, which is why this is
   // offered from a paused race rather than mid-corner.
-  setQuality(id) {
+  async setQuality(id) {
     const next = qualityOrDefault(id)
     if (next === this.quality) return
     const rebuild = needsRebuild(this.quality, next) && !!this.world
@@ -300,6 +332,11 @@ export default class RaceScene {
     this.renderer.setPixelRatio(this.pixelRatio())
     this.resize()
     this.applyRange()
+
+    // Switching up to God level mid-race downloads the pack before the
+    // track can be laid again. The race is paused; the wait is the point.
+    await this.loadGod()
+    if (this.disposed) return
 
     if (rebuild) {
       disposeWorld(this.world)
@@ -398,6 +435,10 @@ export default class RaceScene {
       this.air.dispose()
       this.air = null
     }
+    if (this.dust) {
+      this.dust.dispose()
+      this.dust = null
+    }
     this.ready = false
   }
 
@@ -436,13 +477,16 @@ export default class RaceScene {
       if (car.userData.flames) {
         updateExhaust(car, { speed: racer.speed, boost: accel / 6 })
       }
+      this.dust?.emit(car, { speed: racer.speed, boost: accel / 6, dt })
     }
 
-    // Blinking aviation lights on the towers.
-    this.world?.userData?.update?.(now / 1000)
+    // Blinking aviation lights on the towers, grass in the wind, and the
+    // crowns of the grown trees.
+    this.world?.userData?.update?.(now / 1000, dt, this.camera)
     this.updateCamera(state, dt, phase)
     this.updateShadowFocus(state)
     this.air?.update(dt, state.player.speed, this.camera)
+    this.dust?.update(dt, this.camera)
     this.birds?.update(dt, state.player.distance)
     positionSun(this.sun, this.camera)
 

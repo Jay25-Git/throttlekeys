@@ -12,6 +12,10 @@ import * as THREE from 'three'
 // --- Air ------------------------------------------------------------------
 
 const STREAKS = 260
+// God level gets more air rather than bigger air. Turning the opacity and
+// the length up instead reads as scratches on the lens; the only thing that
+// reads as wind is more of it.
+const STREAKS_DENSE = 460
 // Nothing shows below the first speed and it is at full strength by the
 // second. Walking pace with the air tearing past would look ridiculous.
 const AIR_FROM = 26 // m/s, about 94 km/h
@@ -31,7 +35,8 @@ const AHEAD = 22
 const BEHIND = 2
 
 export class SpeedAir {
-  constructor(scene) {
+  constructor(scene, { dense = false } = {}) {
+    const count = dense ? STREAKS_DENSE : STREAKS
     this.group = new THREE.Group()
     this.group.frustumCulled = false
     this.material = new THREE.MeshBasicMaterial({
@@ -46,17 +51,18 @@ export class SpeedAir {
     })
     // A unit-long quad standing on its edge, stretched down z per instance.
     const geo = new THREE.PlaneGeometry(0.05, 1).rotateX(Math.PI / 2)
-    this.mesh = new THREE.InstancedMesh(geo, this.material, STREAKS)
+    this.mesh = new THREE.InstancedMesh(geo, this.material, count)
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 3
     this.group.add(this.mesh)
 
-    this.slots = Array.from({ length: STREAKS }, () => this.spawn(-Math.random() * AHEAD))
+    this.slots = Array.from({ length: count }, () => this.spawn(-Math.random() * AHEAD))
     this.matrix = new THREE.Matrix4()
     this.pos = new THREE.Vector3()
     this.quat = new THREE.Quaternion()
     this.scale = new THREE.Vector3(1, 1, 1)
     this.visible = false
+    this.dense = dense
     scene.add(this.group)
   }
 
@@ -78,7 +84,7 @@ export class SpeedAir {
   // looking without any of this having to know about the track.
   update(dt, speed, camera) {
     const strength = THREE.MathUtils.clamp((speed - AIR_FROM) / (AIR_FULL - AIR_FROM), 0, 1)
-    this.material.opacity = strength * 0.5
+    this.material.opacity = strength * (this.dense ? 0.42 : 0.5)
     const showing = strength > 0.01
     if (showing !== this.visible) {
       this.visible = showing
@@ -123,7 +129,12 @@ const FLAME_FROM = 18 // m/s before anything shows at all
 //
 // Both are small. Anything approaching the length of the car reads as a spike
 // bolted to the bumper rather than as something coming out of a pipe.
-export function addExhaust(car) {
+//
+// `light` adds a real one behind the car, which throws the flame onto the
+// road and the barriers instead of leaving it a decal floating in the dark.
+// A point light is not free - it is evaluated by every material it reaches -
+// so only God level asks for it, and only for the car you are driving.
+export function addExhaust(car, { light = false } = {}) {
   const flames = []
   for (const side of [-1, 1]) {
     for (const [colour, radius, length, lift] of [
@@ -151,6 +162,14 @@ export function addExhaust(car) {
       flames.push({ mesh, length })
     }
   }
+  if (light) {
+    const lamp = new THREE.PointLight(0xff7a22, 0, 9, 2)
+    lamp.position.set(0, PIPE.y + 0.1, PIPE.z - 0.5)
+    lamp.castShadow = false
+    car.add(lamp)
+    car.userData.exhaustLight = lamp
+  }
+
   car.userData.flames = flames
   return flames
 }
@@ -174,6 +193,15 @@ export function updateExhaust(car, { speed, boost }) {
     mesh.material.opacity = strength * flicker * 0.8
     mesh.scale.set(1, 0.5 + strength * flicker * 0.8, 1)
   }
+
+  // The light flashes rather than glows: a bang out of the pipe, not a lamp
+  // left on. Squaring the flicker is what makes it bang.
+  const lamp = car.userData.exhaustLight
+  if (lamp) {
+    lamp.intensity = strength * flicker * flicker * 9
+    // Hotter flares run whiter, the way a real one does.
+    lamp.color.setHSL(0.07 - pulled * 0.025, 1 - pulled * 0.35, 0.5 + pulled * 0.12)
+  }
 }
 
 export function disposeExhaust(car) {
@@ -182,5 +210,7 @@ export function disposeExhaust(car) {
     mesh.material.dispose()
     mesh.parent?.remove(mesh)
   }
+  car.userData.exhaustLight?.parent?.remove(car.userData.exhaustLight)
+  car.userData.exhaustLight = null
   car.userData.flames = null
 }

@@ -101,15 +101,58 @@ function city() {
   return cached
 }
 
+// A city laid out rather than scattered: four ranks of buildings squared up
+// to the road at fixed setbacks, with a gap every so often for a side
+// street. It is what the difference between a skyline and a city is - real
+// streets line up, and the eye knows it immediately.
+//
+// Only God level builds this. Everywhere else the scattered version reads
+// better at a glance and costs a third of the buildings.
+const STREET_RANKS = [62, 104, 158, 226]
+const BLOCK = 26 // metres of frontage per building
+const CROSS_STREET_EVERY = 6 // blocks between side streets
+
+function gridPlacements(from, to, track, density, placements, bag) {
+  const step = BLOCK / Math.max(0.5, density)
+  let block = 0
+  for (let z = from; z < to; z += step, block++) {
+    // A side street: leave the whole row out, both sides, so the gap runs
+    // away from the road the way a real junction does.
+    if (block % CROSS_STREET_EVERY === CROSS_STREET_EVERY - 1) continue
+    for (const side of [-1, 1]) {
+      for (let rank = 0; rank < STREET_RANKS.length; rank++) {
+        // The back ranks are taller, and the near ones are the ordinary
+        // blocks that make the tall ones read as tall.
+        const wanted = rank < 2 ? [0] : [1]
+        const choices = bag.filter((m) => m.ranks.some((r) => wanted.includes(r)))
+        const pick = choices[Math.floor(Math.random() * choices.length)]
+        if (!pick) continue
+        const at = track.placeAt(z, side * STREET_RANKS[rank])
+        placements.get(pick.type).push({
+          along: z,
+          x: at.x,
+          z: at.z,
+          scale: rand(0.9, 1.22),
+          // Square to the road, and facing it.
+          rotY: at.heading + (side < 0 ? Math.PI : 0),
+        })
+      }
+    }
+  }
+}
+
 // `density` scales how closely the city is packed - the street is the same
 // street at every quality, with more or less of it standing in the gaps.
-export function buildSkyline({ from, to, track, density = 1, shadows = true }) {
+export function buildSkyline({ from, to, track, density = 1, shadows = true, grid = false }) {
   const group = new THREE.Group()
   const { prototypes, parts } = city()
   const placements = new Map(BUILDING_TYPES.map((t) => [t, []]))
 
   const bag = MIX.flatMap((m) => Array(m.weight).fill(m))
 
+  if (grid) {
+    gridPlacements(from, to, track, density, placements, bag)
+  } else {
   // Close spacing and a small skip chance: gaps in a city read as missing
   // buildings rather than as open ground.
   for (let z = from; z < to; z += rand(22, 34) / density) {
@@ -134,6 +177,7 @@ export function buildSkyline({ from, to, track, density = 1, shadows = true }) {
         })
       }
     }
+  }
   }
 
   for (const { type } of prototypes) {

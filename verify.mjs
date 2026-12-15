@@ -119,7 +119,7 @@ await tap('Fewer opponents', 12)
 await tap('More opponents', 1) // 3 opponents, 4 cars
 // Opponent level, race length, and field of view down in Graphics.
 check('three drag sliders on the menu', (await page.locator('.slider__input').count()) === 3)
-check('four quality tiers offered', (await page.locator('.gfxopt').count()) === 4)
+check('five quality tiers offered', (await page.locator('.gfxopt').count()) === 5)
 // Level 5 is about 23 wpm. This run spends ~15s deliberately idle on
 // diagnostics, so at level 10 (~34 wpm) the result was a coin flip. The
 // check is only meaningful if winning is unambiguous.
@@ -472,6 +472,86 @@ await page.locator('.btn--ghost', { hasText: 'Change settings' }).click()
 await page.waitForSelector('.menu')
 await page.locator('.modetab', { hasText: 'Type test' }).click()
 check('the text tiers return', (await page.locator('.tier').count()) === 6)
+
+log('\n== God level ==')
+await page.locator('.modetab', { hasText: 'Type test' }).click()
+
+// Nothing of God level should have been fetched by anyone who has not asked
+// for it. The chunk is named after the module that dominates it.
+const godRequests = []
+page.on('request', (r) => /livingTrees|grassVerge|roadDust|twentyTrees/.test(r.url()) && godRequests.push(r.url()))
+check('nothing of it is loaded until it is picked', godRequests.length === 0, godRequests.join())
+
+// Whatever the earlier sections left it on.
+const tierBefore = await page.locator('.gfxopt--on .gfxopt__label').innerText()
+await page.locator('.gfxopt', { hasText: 'God level' }).click()
+check('picking it asks first', (await page.locator('.warnbox').count()) === 1)
+const warning = await page.locator('.warnbox__card').innerText()
+check('the warning says what it costs', /frame rate|not hold/i.test(warning), warning.slice(0, 60))
+await page.locator('.warnbox .btn--ghost').click()
+check(
+  'declining leaves the setting alone',
+  (await page.locator('.gfxopt--on .gfxopt__label').innerText()) === tierBefore,
+  tierBefore,
+)
+
+await page.locator('.gfxopt', { hasText: 'God level' }).click()
+await page.locator('.warnbox .btn--play').click()
+check('accepting turns it on', (await page.locator('.gfxopt--on').innerText()).includes('God level'))
+check('and it says so afterwards', (await page.locator('.gfx__warned').count()) === 1)
+
+await tap('Fewer opponents', 12)
+await setSlider(0, 20)
+await setSlider(1, 600)
+const buildStarted = Date.now()
+await page.locator('.btn--play').click()
+await page.waitForSelector('.gate', { timeout: 180000 })
+log(`  track built in ${((Date.now() - buildStarted) / 1000).toFixed(1)}s`)
+check('its own code is fetched once it is', godRequests.length > 0, String(godRequests.length))
+
+await page.locator('.gate__start').click()
+await page.waitForSelector('.countdown', { state: 'detached', timeout: 60000 })
+await typeAhead(90, 90)
+
+const god = await page.evaluate(() => {
+  let blades = 0
+  let grown = 0
+  let dust = 0
+  let lights = 0
+  // Render once on demand: the mirror draws after the scene does, and the
+  // counters describe whichever pass went last.
+  window.__renderer.render(window.__scene, window.__camera)
+  window.__scene.traverse((o) => {
+    if (o.isPointLight) lights++
+    if (o.isInstancedMesh && o.geometry.attributes.aAlpha) dust = o.count
+    else if (o.isInstancedMesh && o.geometry.attributes.color && o.count > 400) blades += o.count
+    if (o.userData?.tree) grown++
+  })
+  return { blades, grown, dust, lights, tris: window.__renderer.info.render.triangles }
+})
+log(`  ${god.grown} grown trees, ${god.blades} grass blades, ${god.tris.toLocaleString()} triangles on screen`)
+check('the verge is planted with grown trees', god.grown > 20, String(god.grown))
+check('there is grass in it', god.blades > 20000, String(god.blades))
+check('and grit coming off the road', god.dust > 0, String(god.dust))
+check('the pipes throw a light', god.lights === 1, String(god.lights))
+// Distance falloff is the difference between this running and not: without
+// it the crowns alone are fifteen million triangles.
+check('distant crowns are thinned out', god.tris < 9000000, god.tris.toLocaleString())
+
+await page.keyboard.press('Escape')
+await page.waitForSelector('.pause')
+await page.locator('.pause .gfxopt', { hasText: 'High' }).click()
+await page.waitForTimeout(2500)
+const backToHigh = await page.evaluate(() => {
+  let grown = 0
+  window.__scene.traverse((o) => {
+    if (o.userData?.tree) grown++
+  })
+  return grown
+})
+check('dropping back puts the ordinary world back', backToHigh === 0, String(backToHigh))
+await page.locator('.pause .btn--ghost', { hasText: 'Forfeit' }).click()
+await page.waitForSelector('.menu')
 
 log('\n== Health ==')
 check('no console errors', consoleErrors.length === 0, consoleErrors.join(' / '))

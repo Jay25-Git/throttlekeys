@@ -221,7 +221,10 @@ function acrossRoad(geo, mat, track, z, lane = 0) {
   return mesh
 }
 
-export function buildWorld(scene, { raceDistance, laneXs, track, quality }) {
+// `god` is the pack of extras loaded on demand for God level - grass, grown
+// trees, road grit. Undefined on every other setting, and the world is built
+// without so much as asking for it.
+export function buildWorld(scene, { raceDistance, laneXs, track, quality, god, renderer }) {
   const q = QUALITY[qualityOrDefault(quality)]
   const group = new THREE.Group()
   const span = Math.abs(laneXs[laneXs.length - 1] - laneXs[0])
@@ -229,7 +232,14 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality }) {
   const from = -RUN_IN
   const to = raceDistance + RUN_OUT
 
-  // --- Ground: flat paving, swept with the road so the verge turns too ---
+  // --- Ground ---
+  // God level puts a grass field either side instead, blades and all.
+  let turf = null
+  if (q.grass && god) {
+    turf = god.buildGrassVerge({ from, to, track, roadEdge: ROAD_HALF_WIDTH })
+    group.add(turf)
+  } else {
+  // Flat paving, swept with the road so the verge turns too.
   const paving = PAVING_TYPES[Math.floor(Math.random() * PAVING_TYPES.length)]
   const paved = pavingTextures(paving, 1 + Math.floor(Math.random() * 999))
   paved.map.wrapS = paved.map.wrapT = THREE.RepeatWrapping
@@ -259,6 +269,7 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality }) {
     )
     ground.receiveShadow = true
     group.add(ground)
+  }
   }
 
   // --- Road ---
@@ -358,8 +369,28 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality }) {
     ),
   )
 
-  const skyline = buildSkyline({ from, to, track, density: q.buildings, shadows: q.sceneryShadows })
+  const skyline = buildSkyline({
+    from,
+    to,
+    track,
+    density: q.buildings,
+    shadows: q.sceneryShadows,
+    grid: q.cityGrid,
+  })
   group.add(skyline)
+
+  // God level grows its trees instead of repeating them, and keeps the
+  // instanced wood behind them for the depth the grown ones cannot afford.
+  let living = null
+  if (q.livingTrees && god && renderer) {
+    living = god.plantLivingTrees(renderer, {
+      from: from - 60,
+      to: to + 60,
+      track,
+      roadEdge: ROAD_HALF_WIDTH,
+    })
+    group.add(living)
+  }
   group.add(
     buildTrees({
       from: from - 60,
@@ -367,7 +398,9 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality }) {
       track,
       roadEdge: ROAD_HALF_WIDTH,
       heightAt: groundHeightAt,
-      density: q.trees,
+      // Thinned where grown trees are already standing, so the verge is not
+      // two woods in the same place.
+      density: living ? q.trees * 0.45 : q.trees,
       shadows: q.sceneryShadows,
     }),
   )
@@ -393,8 +426,15 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality }) {
     setNight(k) {
       skyline.userData.setNight?.(k)
     },
-    update(t) {
+    update(t, dt, camera) {
       skyline.userData.update?.(t)
+      // The grass and the crowns move on their own clock; everything else
+      // in the world is nailed down.
+      turf?.userData.update?.(t)
+      living?.userData.update?.(dt, camera)
+    },
+    dispose() {
+      living?.userData.dispose?.()
     },
   }
 
@@ -436,6 +476,9 @@ function buildGate(track, z, halfWidth) {
 }
 
 export function disposeWorld(group) {
+  // The grown trees own textures and render targets of their own, and their
+  // kit is the only thing that knows about them.
+  group.userData?.dispose?.()
   group.traverse((o) => {
     if (o.isMesh || o.isInstancedMesh) {
       o.geometry.dispose()
