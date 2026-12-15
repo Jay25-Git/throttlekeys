@@ -13,13 +13,26 @@ import {
 import { GRID_MAX, GRID_MIN } from '../net/limits.js'
 import { TIMES, TIME_IDS } from '../three/env.js'
 import MusicPicker from './MusicPicker.jsx'
+import GraphicsPicker from './GraphicsPicker.jsx'
 import { Slider } from './Menu.jsx'
 import '../styles/online.css'
 
 // The online flow, start to grid: pick a name, open or join a room, wait for
 // the others, tick ready. The socket itself lives above this in useRoom, so
 // this component can unmount at the green light without hanging up.
-export default function Online({ room, initialCode, music, onMusic, musicRotate, onMusicRotate, onExit }) {
+export default function Online({
+  room,
+  initialCode,
+  music,
+  onMusic,
+  musicRotate,
+  onMusicRotate,
+  quality,
+  onQuality,
+  fov,
+  onFov,
+  onExit,
+}) {
   const [name, setName] = useState('')
   const [code, setCode] = useState(initialCode ?? '')
   const { status, you, racers, config, error } = room
@@ -45,6 +58,10 @@ export default function Online({ room, initialCode, music, onMusic, musicRotate,
         onMusic={onMusic}
         musicRotate={musicRotate}
         onMusicRotate={onMusicRotate}
+        quality={quality}
+        onQuality={onQuality}
+        fov={fov}
+        onFov={onFov}
         onExit={onExit}
       />
     )
@@ -161,7 +178,18 @@ export default function Online({ room, initialCode, music, onMusic, musicRotate,
   )
 }
 
-function Lobby({ room, music, onMusic, musicRotate, onMusicRotate, onExit }) {
+function Lobby({
+  room,
+  music,
+  onMusic,
+  musicRotate,
+  onMusicRotate,
+  quality,
+  onQuality,
+  fov,
+  onFov,
+  onExit,
+}) {
   const { code, you, racers, config } = room
   const [copied, setCopied] = useState(false)
   const me = racers.find((r) => r.id === you?.id)
@@ -251,6 +279,21 @@ function Lobby({ room, music, onMusic, musicRotate, onMusicRotate, onExit }) {
           rotate={musicRotate}
           onPlaylist={onMusic}
           onRotate={onMusicRotate}
+        />
+      </section>
+
+      <section className="online__section">
+        <h3 className="online__heading">Your graphics</h3>
+        <p className="online__note">
+          How much your machine draws, set before the lights. A race cannot be
+          paused with other people in it, so this is the moment to choose.
+        </p>
+        <GraphicsPicker
+          quality={quality}
+          fov={fov}
+          onQuality={onQuality}
+          onFov={onFov}
+          compact
         />
       </section>
 

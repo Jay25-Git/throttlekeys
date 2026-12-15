@@ -1,0 +1,156 @@
+/* ---- Graphics quality and field of view ---- */
+
+.gfx {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: 100%;
+  text-align: left;
+}
+
+.gfx__tiers {
+  display: grid;
+  /* Two by two rather than letting a fourth tier wrap on its own. */
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+}
+
+.gfxopt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+  text-align: left;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.gfxopt:hover {
+  border-color: rgba(255, 255, 255, 0.25);
+  color: var(--ink);
+}
+
+.gfxopt--on {
+  color: var(--ink);
+  border-color: var(--series-1);
+  box-shadow: inset 0 0 0 1px var(--series-1);
+}
+
+.gfxopt__label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.gfxopt__hint {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.gfx__fov {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.gfx__fovhead {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.gfx__fovhead strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.gfx__fovnote {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* The compact form drops the per-tier blurbs, for the lobby. */
+.gfx--compact .gfx__tiers {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.35rem;
+}
+
+.gfx--compact .gfxopt {
+  align-items: center;
+  padding: 0.45rem 0.4rem;
+}
+
+/* ---- The paused race ---- */
+
+.pause {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgba(8, 9, 12, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.pause__card {
+  width: min(34rem, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: 1.5rem;
+  border-radius: var(--radius-lg, 1rem);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.55);
+}
+
+.pause__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.pause__title {
+  margin: 0;
+  font-size: 1.5rem;
+  color: var(--ink);
+}
+
+.pause__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.pause__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.pause__heading {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.pause__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.pause__actions .btn {
+  flex: 1 1 10rem;
+}

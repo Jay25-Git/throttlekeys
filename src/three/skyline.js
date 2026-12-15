@@ -101,7 +101,9 @@ function city() {
   return cached
 }
 
-export function buildSkyline({ from, to, track }) {
+// `density` scales how closely the city is packed - the street is the same
+// street at every quality, with more or less of it standing in the gaps.
+export function buildSkyline({ from, to, track, density = 1, shadows = true }) {
   const group = new THREE.Group()
   const { prototypes, parts } = city()
   const placements = new Map(BUILDING_TYPES.map((t) => [t, []]))
@@ -110,7 +112,7 @@ export function buildSkyline({ from, to, track }) {
 
   // Close spacing and a small skip chance: gaps in a city read as missing
   // buildings rather than as open ground.
-  for (let z = from; z < to; z += rand(22, 34)) {
+  for (let z = from; z < to; z += rand(22, 34) / density) {
     for (const side of [-1, 1]) {
       for (let rank = 0; rank < RANKS.length; rank++) {
         if (Math.random() < 0.08) continue
@@ -137,7 +139,7 @@ export function buildSkyline({ from, to, track }) {
   for (const { type } of prototypes) {
     const list = placements.get(type)
     if (!list.length) continue
-    for (const mesh of instanceInChunks(parts.get(type), list, SCENERY_LAYER)) {
+    for (const mesh of instanceInChunks(parts.get(type), list, SCENERY_LAYER, shadows)) {
       group.add(mesh)
     }
   }

@@ -87,16 +87,19 @@ function prototypes() {
   return cached
 }
 
-export function buildTrees({ from, to, track, roadEdge, heightAt }) {
+// `density` thins or thickens the planting. The mix and the spacing rules are
+// the same at every quality: a Low verge is a sparser version of the same
+// wood, not a different one.
+export function buildTrees({ from, to, track, roadEdge, heightAt, density = 1, shadows = true }) {
   const group = new THREE.Group()
   const parts = prototypes()
   const placements = new Map(MIX.map((m) => [m.type, []]))
   const bag = MIX.flatMap((m) => Array(m.weight).fill(m.type))
 
-  for (let z = from; z < to; z += rand(9, 17)) {
+  for (let z = from; z < to; z += rand(9, 17) / density) {
     for (const side of [-1, 1]) {
       // One or two per slot, so the spacing is uneven the way planting is.
-      const n = Math.random() < 0.45 ? 2 : 1
+      const n = Math.random() < 0.45 * density ? 2 : 1
       for (let i = 0; i < n; i++) {
         const type = bag[Math.floor(Math.random() * bag.length)]
         const small = NEAR_ONLY.has(type)
@@ -118,7 +121,7 @@ export function buildTrees({ from, to, track, roadEdge, heightAt }) {
 
   for (const [type, list] of placements) {
     if (!list.length) continue
-    for (const mesh of instanceInChunks(parts.get(type), list, SCENERY_LAYER)) {
+    for (const mesh of instanceInChunks(parts.get(type), list, SCENERY_LAYER, shadows)) {
       group.add(mesh)
     }
   }

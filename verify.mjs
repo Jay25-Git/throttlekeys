@@ -117,7 +117,9 @@ await page.screenshot({ path: shot('1-menu') })
 log('\n== Loading, grid and countdown ==')
 await tap('Fewer opponents', 12)
 await tap('More opponents', 1) // 3 opponents, 4 cars
-check('two drag sliders on the menu', (await page.locator('.slider__input').count()) === 2)
+// Opponent level, race length, and field of view down in Graphics.
+check('three drag sliders on the menu', (await page.locator('.slider__input').count()) === 3)
+check('four quality tiers offered', (await page.locator('.gfxopt').count()) === 4)
 // Level 5 is about 23 wpm. This run spends ~15s deliberately idle on
 // diagnostics, so at level 10 (~34 wpm) the result was a coin flip. The
 // check is only meaningful if winning is unambiguous.
@@ -354,6 +356,51 @@ const bots = standings.filter((r) => !r.you)
 log(`  you ${me.pct}% vs bots ${bots.map((b) => b.pct).join('/')}%`)
 check('level 95 bots are ahead of a 70 wpm human', bots.every((b) => b.pct > me.pct))
 await page.screenshot({ path: shot('7-god-grid') })
+
+log('\n== Pausing, and the graphics that go with it ==')
+// Done on the eleven-car grid: switching tiers rebuilds the city, and this
+// is the heaviest one there is.
+const renderInfo = () =>
+  page.evaluate(() => {
+    // Render once on demand before reading the counters. The mirror draws
+    // after the scene does, and it is the last pass that info describes.
+    window.__renderer.render(window.__scene, window.__camera)
+    return {
+      calls: window.__renderer.info.render.calls,
+      pixelRatio: window.__renderer.getPixelRatio(),
+      shadows: window.__renderer.shadowMap.enabled,
+      fov: Math.round(window.__camera.fov),
+    }
+  })
+
+const extreme = await renderInfo()
+await page.keyboard.press('Escape')
+await page.waitForSelector('.pause', { timeout: 5000 })
+check('Escape stops the race rather than ending it', (await page.locator('.race3d').count()) === 1)
+
+const clockAt = () => page.locator('.pill', { hasText: 'time' }).locator('.pill__value').innerText()
+const frozen = await clockAt()
+await page.waitForTimeout(1500)
+check('the clock stops with it', (await clockAt()) === frozen, `${frozen} -> ${await clockAt()}`)
+
+await page.locator('.pause .gfxopt', { hasText: 'Low' }).click()
+await page.waitForTimeout(2500)
+const low = await renderInfo()
+log(`  extreme ${extreme.calls} draw calls -> low ${low.calls}`)
+check('Low draws less of the world', low.calls < extreme.calls, `${extreme.calls} -> ${low.calls}`)
+check('Low turns the shadow pass off', !low.shadows)
+check('Low renders below the display resolution', low.pixelRatio < extreme.pixelRatio)
+
+await page.locator('.pause .gfx__fov input').fill('95')
+await page.waitForTimeout(900)
+const wide = await renderInfo()
+check('the field of view follows the slider', wide.fov > extreme.fov + 10, `${extreme.fov} -> ${wide.fov}`)
+
+await page.locator('.pause .btn--play').click()
+await page.waitForSelector('.pause', { state: 'detached' })
+await page.waitForTimeout(900)
+check('the clock runs again on resume', (await clockAt()) !== frozen, `${frozen} -> ${await clockAt()}`)
+check('the typing box is live again', await page.locator('.typing__input').isEnabled())
 
 log('\n== Health ==')
 check('no console errors', consoleErrors.length === 0, consoleErrors.join(' / '))

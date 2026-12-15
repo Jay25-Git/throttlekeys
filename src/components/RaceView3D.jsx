@@ -11,6 +11,8 @@ export default function RaceView3D({
   cameraMode,
   mirror,
   timeOfDay,
+  quality,
+  fov,
   onProgress,
   onReady,
 }) {
@@ -25,8 +27,13 @@ export default function RaceView3D({
   progressRef.current = onProgress
   readyRef.current = onReady
 
+  // The quality the scene is built with. Read once, because the city's
+  // density is decided while the track is being laid; changing it afterwards
+  // goes through setQuality, which knows what has to be rebuilt.
+  const openedWith = useRef({ quality, fov })
+
   useEffect(() => {
-    const scene = new RaceScene(canvasRef.current)
+    const scene = new RaceScene(canvasRef.current, openedWith.current)
     sceneRef.current = scene
     let cancelled = false
 
@@ -70,6 +77,14 @@ export default function RaceView3D({
   useEffect(() => {
     sceneRef.current?.setTimeOfDay(timeOfDay)
   }, [timeOfDay])
+
+  useEffect(() => {
+    sceneRef.current?.setQuality(quality)
+  }, [quality])
+
+  useEffect(() => {
+    sceneRef.current?.setFov(fov)
+  }, [fov])
 
   return <canvas ref={canvasRef} className="race3d" aria-hidden="true" />
 }

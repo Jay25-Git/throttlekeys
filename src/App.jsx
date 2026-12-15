@@ -10,12 +10,14 @@ import { DEFAULT_TIME } from './three/env.js'
 import { useMusic } from './audio/useMusic.js'
 import { useEngineSound } from './audio/useEngineSound.js'
 import { DEFAULT_PLAYLIST, DEFAULT_ROTATE_SECONDS } from './data/music.js'
+import { DEFAULT_FOV, DEFAULT_QUALITY } from './data/graphics.js'
 import Countdown from './components/Countdown.jsx'
 import RaceView3D from './components/RaceView3D.jsx'
 import RaceHud from './components/RaceHud.jsx'
 import TypingBox from './components/TypingBox.jsx'
 import LoadingOverlay from './components/LoadingOverlay.jsx'
 import StartGate from './components/StartGate.jsx'
+import PauseMenu from './components/PauseMenu.jsx'
 import Results from './components/Results.jsx'
 import SiteFooter, { suggestionLink } from './components/SiteFooter.jsx'
 import ConsentBanner from './components/ConsentBanner.jsx'
@@ -29,7 +31,7 @@ const ON_TRACK = ['loading', 'ready', 'countdown', 'racing']
 
 export default function App() {
   const race = useRaceEngine()
-  const { phase, reset } = race
+  const { phase, reset, pause, resume } = race
   const onTrack = ON_TRACK.includes(phase)
   const fullscreen = useFullscreen()
 
@@ -41,6 +43,11 @@ export default function App() {
   const [timeOfDay, setTimeOfDay] = useState(DEFAULT_TIME)
   const [music, setMusic] = useState(DEFAULT_PLAYLIST)
   const [musicRotate, setMusicRotate] = useState(DEFAULT_ROTATE_SECONDS)
+  // How much to draw, and how wide. These describe the machine rather than
+  // the race, so they stay here even in a room: the host picks the weather,
+  // you pick what your own graphics card has to do about it.
+  const [quality, setQuality] = useState(DEFAULT_QUALITY)
+  const [fov, setFov] = useState(DEFAULT_FOV)
   const soundtrack = useMusic()
   const engine = useEngineSound()
   const [mirror, setMirror] = useState(false)
@@ -79,6 +86,7 @@ export default function App() {
   // lights go out and stops at the results. The race's own config is used
   // rather than the menu state, because in a room the host chose it.
   const racing = phase === 'racing'
+  const paused = race.paused
   const raceMusic = race.config?.music
   const raceRotate = race.config?.musicRotate
   const { start: startMusic, stop: stopMusic } = soundtrack
@@ -99,8 +107,12 @@ export default function App() {
   const kmh = race.hud?.kmh ?? 0
   const onThrottle = !race.hud?.stalled && kmh > 0
   useEffect(() => {
-    updateEngine(kmh, onThrottle)
-  }, [kmh, onThrottle, updateEngine])
+    // A paused car is a stopped car as far as the ear is concerned.
+    updateEngine(paused ? 0 : kmh, !paused && onThrottle)
+  }, [kmh, onThrottle, paused, updateEngine])
+
+  // Only a race with nobody else waiting on it can be stopped.
+  const canPause = phase === 'racing' && !race.config?.online
 
   // F5 and F2 are browser shortcuts, so they have to be claimed explicitly.
   useEffect(() => {
@@ -113,12 +125,21 @@ export default function App() {
         e.preventDefault()
         setMirror((m) => !m)
       } else if (e.key === 'Escape') {
-        if (window.confirm('Leave this race and return to the menu?')) reset()
+        e.preventDefault()
+        // Offline, Escape stops the race rather than ending it - the
+        // settings worth changing are the ones you can see. Online there is
+        // nothing to pause, so it still asks whether to leave.
+        if (canPause) {
+          if (paused) resume()
+          else pause()
+        } else if (window.confirm('Leave this race and return to the menu?')) {
+          reset()
+        }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onTrack, reset])
+  }, [onTrack, reset, canPause, paused, pause, resume])
 
   const online = parsePlayRoute(route)
   const backToRoom = useCallback(() => {
@@ -148,6 +169,8 @@ export default function App() {
             cameraMode={cameraMode}
             mirror={mirror}
             timeOfDay={race.config?.timeOfDay ?? timeOfDay}
+            quality={quality}
+            fov={fov}
             onProgress={race.reportProgress}
             onReady={race.onSceneReady}
           />
@@ -175,8 +198,8 @@ export default function App() {
                 onType={race.onType}
                 active={phase === 'racing'}
               />
-              <button className="forfeit" onClick={reset}>
-                Forfeit <kbd>Esc</kbd>
+              <button className="forfeit" onClick={canPause ? pause : reset}>
+                {canPause ? 'Pause' : 'Forfeit'} <kbd>Esc</kbd>
               </button>
               {soundtrack.nowPlaying && (
                 <p className="nowplaying">
@@ -186,6 +209,17 @@ export default function App() {
                 </p>
               )}
             </>
+          )}
+
+          {paused && (
+            <PauseMenu
+              quality={quality}
+              fov={fov}
+              onQuality={setQuality}
+              onFov={setFov}
+              onResume={resume}
+              onQuit={reset}
+            />
           )}
 
           {/* GO lands exactly on the server's clock, so it is shown for a beat
@@ -261,6 +295,10 @@ export default function App() {
                       onMusic={setMusic}
                       musicRotate={musicRotate}
                       onMusicRotate={setMusicRotate}
+                      quality={quality}
+                      onQuality={setQuality}
+                      fov={fov}
+                      onFov={setFov}
                       onExit={() => {
                         room.leave()
                         window.location.hash = '#/'
@@ -278,6 +316,10 @@ export default function App() {
                       onMusic={setMusic}
                       musicRotate={musicRotate}
                       onMusicRotate={setMusicRotate}
+                      quality={quality}
+                      onQuality={setQuality}
+                      fov={fov}
+                      onFov={setFov}
                       onGarage={() => {
                         window.location.hash = '#/garage'
                       }}

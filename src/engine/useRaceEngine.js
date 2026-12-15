@@ -49,6 +49,9 @@ export function correctPrefixLength(typed, target) {
 
 export function useRaceEngine() {
   const [phase, setPhase] = useState('menu')
+  // Pausing is a solo thing. Nine other people cannot be asked to wait while
+  // somebody reads the graphics settings, so online races never stop.
+  const [paused, setPaused] = useState(false)
   const [config, setConfig] = useState(null)
   const [target, setTarget] = useState('')
   const [typed, setTyped] = useState('')
@@ -178,6 +181,8 @@ export function useRaceEngine() {
       // the physics, the server one is what every reported time is measured
       // against.
       goAt: null,
+      // Set while an offline race is stopped; see pause() below.
+      pausedAt: null,
       // Everything the player is scored on is measured from the server's GO;
       // this is the gap between that and the moment racing actually began
       // here. Zero offline, and almost always zero online.
@@ -208,6 +213,9 @@ export function useRaceEngine() {
       timeOfDay,
       music,
       musicRotate,
+      // Whether anybody else is waiting on this race, which decides whether
+      // it can be stopped.
+      online: !!room,
     })
     setTarget(opening.text)
     setTyped('')
@@ -386,6 +394,48 @@ export function useRaceEngine() {
     })
   }, [])
 
+  // --- Pausing -------------------------------------------------------------
+  //
+  // The race is measured in wall-clock milliseconds, so stopping it is not
+  // enough: every timestamp the result is built from has to be moved forward
+  // by however long the pause lasted, or the time spent in the menu is time
+  // the player is charged for. Keystroke times are already stored relative to
+  // the first key, so moving that moves them too.
+
+  const pause = useCallback(() => {
+    const s = st.current
+    if (!s || s.room || s.pausedAt != null) return
+    s.pausedAt = performance.now()
+    setPaused(true)
+  }, [])
+
+  const resume = useCallback(() => {
+    const s = st.current
+    if (!s || s.pausedAt == null) return
+    const gap = performance.now() - s.pausedAt
+    s.goAt += gap
+    s.lastFrameAt = performance.now()
+    if (s.firstKeyAt != null) s.firstKeyAt += gap
+    if (s.lastKeyAt != null) s.lastKeyAt += gap
+    // Typing rate is read off a window of recent history, so those stamps
+    // move too or the first second back reads as a second of not typing.
+    // Model bots keep no history - their pace is a function of goAt, which
+    // has already moved.
+    for (const history of [s.rateHistory, ...s.bots.map((b) => b.rateHistory)]) {
+      for (const point of history ?? []) point.t += gap
+    }
+    s.pausedAt = null
+    setPaused(false)
+  }, [])
+
+  // Leaving the race for any reason clears the pause with it.
+  useEffect(() => {
+    if (phase !== 'racing' && paused) {
+      if (st.current) st.current.pausedAt = null
+      setPaused(false)
+    }
+  }, [phase, paused])
+
   // --- The loop ------------------------------------------------------------
 
   useEffect(() => {
@@ -396,7 +446,7 @@ export function useRaceEngine() {
       if (!s) return
       const now = performance.now()
 
-      if (phase === 'racing' && s.goAt != null) {
+      if (phase === 'racing' && s.goAt != null && s.pausedAt == null) {
         const frameMs = now - s.lastFrameAt
         if (frameMs > 0 && frameMs < 500) {
           s.fps += (1000 / frameMs - s.fps) * (s.fps ? 0.08 : 1)
@@ -424,7 +474,7 @@ export function useRaceEngine() {
   const onType = useCallback(
     (value) => {
       const s = st.current
-      if (!s || s.player.finishedAt != null) return
+      if (!s || s.player.finishedAt != null || s.pausedAt != null) return
       const next = value.slice(0, s.target.length)
       const now = performance.now()
 
@@ -469,6 +519,9 @@ export function useRaceEngine() {
 
   return {
     phase,
+    paused,
+    pause,
+    resume,
     config,
     target,
     typed,

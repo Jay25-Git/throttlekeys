@@ -351,3 +351,11 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* A line of explanation under a heading, where the setting needs one. */
+.menu__note {
+  margin: -0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}

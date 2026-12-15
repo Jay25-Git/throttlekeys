@@ -416,6 +416,10 @@ export function buildCar(color, id = DEFAULT_CAR, mode = 'race', { shadows = fal
   paint.color.set(color)
 
   const tails = []
+  // Which meshes would cast if casting were on. Kept so the setting can be
+  // turned back on mid-race without rebuilding the car - the flag is per
+  // mesh, and glass never casts whatever the quality is.
+  const casters = []
   model.traverse((o) => {
     if (!o.isMesh || !o.material) return
     const swap = (m) => {
@@ -429,6 +433,7 @@ export function buildCar(color, id = DEFAULT_CAR, mode = 'race', { shadows = fal
       return m
     }
     o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material)
+    if (o.castShadow) casters.push(o)
     if (!shadows) o.castShadow = false
   })
 
@@ -444,7 +449,17 @@ export function buildCar(color, id = DEFAULT_CAR, mode = 'race', { shadows = fal
     wheelRadius = Math.max(0.1, (box.max.y - box.min.y) / 2)
   }
 
-  car.userData = { carId: id, wheels, tails, paint, shadowMaterial: blob.material, wheelRadius }
+  car.userData = {
+    carId: id,
+    wheels,
+    tails,
+    paint,
+    shadowMaterial: blob.material,
+    wheelRadius,
+    setShadows(on) {
+      for (const mesh of casters) mesh.castShadow = on
+    },
+  }
   return car
 }
 

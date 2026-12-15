@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { buildSkyline } from './skyline.js'
 import { buildTrees } from './foliage.js'
 import { PAVING_TYPES, pavingTextures } from './paving.js'
+import { QUALITY, qualityOrDefault } from '../data/graphics.js'
 
 export const MIN_ROAD_HALF_WIDTH = 12
 const TILE_LENGTH = 20 // metres of road per texture tile
@@ -11,10 +12,10 @@ const STEP = 5 // metres between swept cross-sections
 
 // Asphalt with lane markings painted exactly between the lanes this race is
 // actually using, so nobody ends up driving along a white line.
-function roadTexture(laneXs, halfWidth) {
-  const px = 1024
+function roadTexture(laneXs, halfWidth, { roadPixels, anisotropy }) {
+  const px = roadPixels
   const c = document.createElement('canvas')
-  c.width = 512
+  c.width = roadPixels / 2
   c.height = px
   const g = c.getContext('2d')
   const W = halfWidth * 2
@@ -23,7 +24,10 @@ function roadTexture(laneXs, halfWidth) {
   g.fillStyle = '#1b1c21'
   g.fillRect(0, 0, c.width, c.height)
 
-  for (let i = 0; i < 2600; i++) {
+  // Grain scales with the canvas, so a bigger texture is more asphalt rather
+  // than the same asphalt drawn larger.
+  const specks = Math.round(2600 * (px / 1024) ** 2)
+  for (let i = 0; i < specks; i++) {
     const v = 20 + Math.random() * 26
     g.fillStyle = `rgb(${v},${v + 1},${v + 4})`
     g.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2)
@@ -51,7 +55,7 @@ function roadTexture(laneXs, halfWidth) {
   const tex = new THREE.CanvasTexture(c)
   tex.wrapS = THREE.ClampToEdgeWrapping
   tex.wrapT = THREE.RepeatWrapping
-  tex.anisotropy = 8
+  tex.anisotropy = anisotropy
   tex.colorSpace = THREE.SRGBColorSpace
   return tex
 }
@@ -217,7 +221,8 @@ function acrossRoad(geo, mat, track, z, lane = 0) {
   return mesh
 }
 
-export function buildWorld(scene, { raceDistance, laneXs, track }) {
+export function buildWorld(scene, { raceDistance, laneXs, track, quality }) {
+  const q = QUALITY[qualityOrDefault(quality)]
   const group = new THREE.Group()
   const span = Math.abs(laneXs[laneXs.length - 1] - laneXs[0])
   const ROAD_HALF_WIDTH = Math.max(MIN_ROAD_HALF_WIDTH, span / 2 + 3.2)
@@ -229,9 +234,12 @@ export function buildWorld(scene, { raceDistance, laneXs, track }) {
   const paved = pavingTextures(paving, 1 + Math.floor(Math.random() * 999))
   paved.map.wrapS = paved.map.wrapT = THREE.RepeatWrapping
   paved.bump.wrapS = paved.bump.wrapT = THREE.RepeatWrapping
+  paved.map.anisotropy = q.anisotropy
   const pavingMat = new THREE.MeshStandardMaterial({
     map: paved.map,
-    bumpMap: paved.bump,
+    // The bump is what makes paving look laid rather than printed, and it is
+    // the first thing to go when the frames matter more than the kerbs.
+    bumpMap: q.groundBump ? paved.bump : null,
     bumpScale: 1.2,
     roughness: 0.88,
   })
@@ -254,10 +262,19 @@ export function buildWorld(scene, { raceDistance, laneXs, track }) {
   }
 
   // --- Road ---
-  const tex = roadTexture(laneXs, ROAD_HALF_WIDTH)
+  const tex = roadTexture(laneXs, ROAD_HALF_WIDTH, q)
   const road = new THREE.Mesh(
     sweepRibbon(track, { from, to, left: -ROAD_HALF_WIDTH, right: ROAD_HALF_WIDTH }),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({
+      map: tex,
+      // The road texture doubles as its own bump map: the speckle that reads
+      // as grit in colour reads as grit in relief too, for one more texture
+      // lookup and no extra memory.
+      bumpMap: q.roadGrain ? tex : null,
+      bumpScale: 0.22,
+      roughness: 0.82,
+      metalness: 0.05,
+    }),
   )
   road.receiveShadow = true
   group.add(road)
@@ -341,7 +358,7 @@ export function buildWorld(scene, { raceDistance, laneXs, track }) {
     ),
   )
 
-  const skyline = buildSkyline({ from, to, track })
+  const skyline = buildSkyline({ from, to, track, density: q.buildings, shadows: q.sceneryShadows })
   group.add(skyline)
   group.add(
     buildTrees({
@@ -350,6 +367,8 @@ export function buildWorld(scene, { raceDistance, laneXs, track }) {
       track,
       roadEdge: ROAD_HALF_WIDTH,
       heightAt: groundHeightAt,
+      density: q.trees,
+      shadows: q.sceneryShadows,
     }),
   )
 

@@ -18,12 +18,22 @@ import { buildCar, disposeCar, preloadCars, updateCar } from './carKit.js'
 import { buildWorld, disposeWorld } from './buildWorld.js'
 import RearMirror from './mirror.js'
 import { createTrack } from './track.js'
+import { SpeedAir, addExhaust, disposeExhaust, updateExhaust } from './effects.js'
+import {
+  DEFAULT_FOV,
+  QUALITY,
+  cleanFov,
+  needsRebuild,
+  qualityOrDefault,
+} from '../data/graphics.js'
 
-const BASE_FOV = 62
-const MAX_FOV = 80
+// How much wider the view goes at full speed, and how much wider again the
+// bonnet camera sits. Both are relative to whatever field of view the player
+// has set, so widening it does not throw the sense of speed away.
+const FOV_AT_SPEED = 18
+const COCKPIT_EXTRA = 10
 // Speed at which the camera effects are at full strength.
 const FAST = 60 // m/s, about 215 km/h
-const COCKPIT_FOV = 72
 // Mounted above the scuttle and behind the bonnet's high point, looking down
 // over the nose. Sitting at scuttle height cut the near plane into the
 // bodywork; sitting too far forward left no bonnet in frame at all. From here
@@ -34,13 +44,18 @@ const BONNET_EYE = { y: 1.12, z: 0.95 }
 const BONNET_AIM = { ahead: 20, y: 0.35 }
 
 export default class RaceScene {
-  constructor(canvas) {
+  constructor(canvas, { quality, fov } = {}) {
+    // Held before anything is built: the city's density and the road's
+    // texture are decided at build time, not switched on afterwards.
+    this.quality = qualityOrDefault(quality)
+    this.fov = cleanFov(fov ?? DEFAULT_FOV)
+
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.setPixelRatio(this.pixelRatio())
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
@@ -61,8 +76,9 @@ export default class RaceScene {
     // distant scenery but does not cull it: with a 2400m frustum the whole
     // city and every tree on the road was being drawn and then fogged to
     // invisible. Pulling it in lets the chunked scenery actually be culled.
-    this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.3, 520)
+    this.camera = new THREE.PerspectiveCamera(this.fov, 1, 0.3, 520)
     this.camera.layers.enable(SCENERY_LAYER)
+    if (typeof window !== 'undefined') window.__camera = this.camera
     this.lights = addLights(this.scene, SCENERY_LAYER)
     this.sun = addSun(this.scene)
 
@@ -77,6 +93,7 @@ export default class RaceScene {
     this.state = null
     this.world = null
     this.birds = null
+    this.air = null
     this.track = null
     this.cars = new Map()
     this.prevSpeeds = new Map()
@@ -85,6 +102,10 @@ export default class RaceScene {
     this.camLook = new THREE.Vector3()
     this.ready = false
 
+    // After the grid is set up, not before: applying the quality walks the
+    // cars, and on the first pass there are none.
+    this.applyRange()
+    this.applyShadows()
     this.resize()
   }
 
@@ -114,26 +135,13 @@ export default class RaceScene {
       ['Laying the road', () => {
         this.track = createTrack({ raceDistance: state.raceDistance })
         state.track = this.track
-        this.world = buildWorld(this.scene, {
-          raceDistance: state.raceDistance,
-          laneXs,
-          track: this.track,
-        })
-        // The time of day is chosen before the world exists, so the city has
-        // to be told once it does - otherwise night falls on everything
-        // except the windows.
-        this.world.userData?.setNight?.(TIMES[timeOrDefault(this.timeOfDay)].night)
-        // The road, the city and the trees never move. Freezing their
-        // matrices takes a thousand-odd objects out of the per-frame matrix
-        // update without changing where any of them are.
-        this.world.traverse((o) => {
-          o.updateMatrix()
-          o.matrixAutoUpdate = false
-          o.matrixWorldNeedsUpdate = true
-        })
+        this.laneXs = laneXs
+        this.createWorld()
       }],
       ['Raising the skyline', () => {
-        this.birds = new Birds(this.scene, { raceDistance: state.raceDistance })
+        if (QUALITY[this.quality].birds) {
+          this.birds = new Birds(this.scene, { raceDistance: state.raceDistance })
+        }
       }],
       ...racers.map((racer) => [
         `Rolling out ${racer.name}`,
@@ -147,6 +155,12 @@ export default class RaceScene {
           this.prevSpeeds.set(racer.id, 0)
         },
       ]),
+      ['Finishing touches', () => {
+        // Shadows and the extras depend on both the quality and the grid, so
+        // they are settled once every car is on it.
+        this.applyShadows()
+        this.applyEffects()
+      }],
       ['Warming up', () => {
         const p = state.player
         const behind = this.track.placeAt(-9, p.lane)
@@ -171,6 +185,151 @@ export default class RaceScene {
     onProgress(1, 'Ready')
     this.ready = true
     this.update(state, 'ready')
+  }
+
+  // The world as this quality wants it. Also used when the quality changes
+  // mid-race: the city's density and the road's texture are baked in here,
+  // so the only way to change them is to lay the track again.
+  createWorld() {
+    this.world = buildWorld(this.scene, {
+      raceDistance: this.state.raceDistance,
+      laneXs: this.laneXs,
+      track: this.track,
+      quality: this.quality,
+    })
+    // The time of day is chosen before the world exists, so the city has to
+    // be told once it does - otherwise night falls on everything except the
+    // windows.
+    this.world.userData?.setNight?.(TIMES[timeOrDefault(this.timeOfDay)].night)
+    // The road, the city and the trees never move. Freezing their matrices
+    // takes a thousand-odd objects out of the per-frame matrix update without
+    // changing where any of them are.
+    this.world.traverse((o) => {
+      o.updateMatrix()
+      o.matrixAutoUpdate = false
+      o.matrixWorldNeedsUpdate = true
+    })
+  }
+
+  pixelRatio() {
+    // Below 1 this renders smaller than the window and lets the display scale
+    // it up, which is the cheapest frame rate there is.
+    return Math.min(window.devicePixelRatio, QUALITY[this.quality].pixelRatio)
+  }
+
+  // How far you can see. The fog decides it and the far plane follows, since
+  // anything past the fog is drawn and then fogged to nothing - which is all
+  // cost and no picture.
+  applyRange() {
+    const time = TIMES[timeOrDefault(this.timeOfDay)]
+    const [colour, near, far] = time.fog
+    const reach = far * QUALITY[this.quality].distance
+    this.scene.fog.color.set(colour)
+    this.scene.fog.near = near
+    this.scene.fog.far = reach
+    this.camera.far = reach + 40
+    this.camera.updateProjectionMatrix()
+  }
+
+  // Shadows are the most expensive thing in the frame, so this is the setting
+  // that actually separates the tiers: off, your car only, or every car.
+  applyShadows() {
+    const q = QUALITY[this.quality]
+    const on = q.shadows !== 'off'
+    const type = q.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
+    const changed = this.renderer.shadowMap.type !== type
+    this.renderer.shadowMap.enabled = on
+    this.renderer.shadowMap.type = type
+
+    const { key } = this.lights
+    key.castShadow = on
+    if (key.shadow.mapSize.width !== q.shadowMap) {
+      key.shadow.mapSize.set(q.shadowMap, q.shadowMap)
+      // The map is already allocated at its old size; dropping it makes the
+      // renderer build a new one.
+      key.shadow.map?.dispose()
+      key.shadow.map = null
+    }
+
+    const playerId = this.state?.player?.id
+    for (const [id, car] of this.cars) {
+      car.userData.setShadows?.(on && (q.shadows === 'all' || id === playerId))
+    }
+    // The city and the trees are instanced, and casting is per mesh.
+    this.world?.traverse((o) => {
+      if (o.isInstancedMesh && o.layers.isEnabled(SCENERY_LAYER)) {
+        o.castShadow = on && q.sceneryShadows
+      }
+    })
+
+    // Changing how shadows are sampled changes the shader, and three only
+    // rebuilds those when a material asks it to.
+    if (changed) {
+      this.scene.traverse((o) => {
+        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []
+        for (const m of mats) m.needsUpdate = true
+      })
+    }
+  }
+
+  // Streaking air and exhaust flame: Extreme only, and cheap enough that the
+  // setting people turn on for the look is not the one that costs them it.
+  applyEffects() {
+    const want = QUALITY[this.quality].effects
+    if (want && !this.air) this.air = new SpeedAir(this.scene)
+    if (!want && this.air) {
+      this.air.dispose()
+      this.air = null
+    }
+    for (const car of this.cars.values()) {
+      const has = !!car.userData.flames
+      if (want && !has) addExhaust(car)
+      else if (!want && has) disposeExhaust(car)
+    }
+  }
+
+  // Everything the renderer can be told straight away is; the city's density
+  // and the road's texture mean laying the track again, which is why this is
+  // offered from a paused race rather than mid-corner.
+  setQuality(id) {
+    const next = qualityOrDefault(id)
+    if (next === this.quality) return
+    const rebuild = needsRebuild(this.quality, next) && !!this.world
+    this.quality = next
+
+    this.renderer.setPixelRatio(this.pixelRatio())
+    this.resize()
+    this.applyRange()
+
+    if (rebuild) {
+      disposeWorld(this.world)
+      this.world = null
+      this.createWorld()
+    }
+
+    const wantBirds = QUALITY[next].birds
+    if (wantBirds && !this.birds && this.state) {
+      this.birds = new Birds(this.scene, { raceDistance: this.state.raceDistance })
+    } else if (!wantBirds && this.birds) {
+      this.birds.dispose()
+      this.birds = null
+    }
+
+    this.applyShadows()
+    this.applyEffects()
+  }
+
+  // Widening the view is a taste, not a cheat: the speed boost is added on
+  // top of whatever is set here rather than replacing it.
+  setFov(value) {
+    const next = cleanFov(value)
+    if (next === this.fov) return
+    // Move the camera by the difference rather than easing towards the new
+    // value. This is changed from a stopped race, and a stopped race has no
+    // elapsed time for the easing to run on - the slider would appear dead.
+    this.camera.fov += next - this.fov
+    this.camera.updateProjectionMatrix()
+    this.fov = next
   }
 
   setCameraMode(mode) {
@@ -201,18 +360,11 @@ export default class RaceScene {
     this.scene.background = sky.background
     this.scene.environment = sky.environment
 
-    const [fogColour, near, far] = time.fog
-    this.scene.fog.color.set(fogColour)
-    this.scene.fog.near = near
-    this.scene.fog.far = far
-
-    // Pull the far plane in behind the fog. Anything past the fog's far
-    // distance is already invisible, but it is still being drawn - and the
-    // city is most of what the frame costs. Morning fogs in at 200m, so this
-    // alone stops two thirds of the scenery being submitted there, with
-    // nothing to see for it.
-    this.camera.far = far + 40
-    this.camera.updateProjectionMatrix()
+    // The fog, and with it the far plane: anything past the fog's far
+    // distance is already invisible but still being drawn, and the city is
+    // most of what the frame costs. Morning fogs in at 200m, so this alone
+    // stops two thirds of the scenery being submitted there.
+    this.applyRange()
 
     applyLighting(this.lights, timeId)
     // The sun disc belongs to the skies that actually have one in them.
@@ -237,9 +389,14 @@ export default class RaceScene {
       this.world = null
     }
     this.track = null
+    this.laneXs = null
     if (this.birds) {
       this.birds.dispose()
       this.birds = null
+    }
+    if (this.air) {
+      this.air.dispose()
+      this.air = null
     }
     this.ready = false
   }
@@ -250,7 +407,10 @@ export default class RaceScene {
     if (this.disposed || !state || state !== this.state || !this.ready) return
 
     const now = performance.now()
-    const dt = Math.min((now - this.lastTime) / 1000, 0.1)
+    // A paused race still draws - the pause menu sits over the road, not over
+    // a blank screen - but nothing in it moves. Zero elapsed time is all that
+    // takes: wheels stop turning, the camera stops drifting, the air stops.
+    const dt = state.pausedAt != null ? 0 : Math.min((now - this.lastTime) / 1000, 0.1)
     this.lastTime = now
 
     const racers = [state.player, ...state.bots]
@@ -271,12 +431,18 @@ export default class RaceScene {
       car.rotation.order = 'YXZ'
 
       updateCar(car, { speed: racer.speed, dt, braking: accel < -2 })
+      // Flame comes out of a car that is pulling, not one that is merely
+      // moving, so the pipes follow acceleration rather than speed alone.
+      if (car.userData.flames) {
+        updateExhaust(car, { speed: racer.speed, boost: accel / 6 })
+      }
     }
 
     // Blinking aviation lights on the towers.
     this.world?.userData?.update?.(now / 1000)
     this.updateCamera(state, dt, phase)
     this.updateShadowFocus(state)
+    this.air?.update(dt, state.player.speed, this.camera)
     this.birds?.update(dt, state.player.distance)
     positionSun(this.sun, this.camera)
 
@@ -324,7 +490,7 @@ export default class RaceScene {
     this.camera.lookAt(this.camLook)
     this.camera.rotation.z += (Math.random() - 0.5) * shake * 0.01
 
-    this.applyFov(BASE_FOV + (MAX_FOV - BASE_FOV) * fast, dt)
+    this.applyFov(this.fov + FOV_AT_SPEED * fast, dt)
   }
 
   // Bonnet camera: mounted just in front of the windscreen, looking out over
@@ -350,7 +516,7 @@ export default class RaceScene {
 
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(this.camLook)
-    this.applyFov(COCKPIT_FOV + 8 * fast, dt)
+    this.applyFov(this.fov + COCKPIT_EXTRA + 8 * fast, dt)
   }
 
   applyFov(fov, dt) {

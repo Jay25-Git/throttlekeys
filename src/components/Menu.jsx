@@ -18,6 +18,7 @@ import {
 import { CARS, paintHex } from '../three/carKit.js'
 import { TIMES, TIME_IDS } from '../three/env.js'
 import MusicPicker from './MusicPicker.jsx'
+import GraphicsPicker from './GraphicsPicker.jsx'
 import '../styles/menu.css'
 
 export default function Menu({
@@ -32,6 +33,10 @@ export default function Menu({
   onMusic,
   musicRotate,
   onMusicRotate,
+  quality,
+  onQuality,
+  fov,
+  onFov,
   onGarage,
 }) {
   const [difficultyId, setDifficultyId] = useState(initial?.difficultyId ?? 'medium')
@@ -215,6 +220,14 @@ export default function Menu({
         </div>
       </section>
 
+      <section className="menu__section">
+        <h2 className="menu__heading">Graphics</h2>
+        <p className="menu__note">
+          Yours, not the race&rsquo;s. You can change both of these mid-race
+          from the pause menu.
+        </p>
+        <GraphicsPicker quality={quality} fov={fov} onQuality={onQuality} onFov={onFov} />
+      </section>
     </div>
   )
 }
