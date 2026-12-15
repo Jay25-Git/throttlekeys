@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "verify:online": "node verify-online.mjs"
+    "verify:online": "node verify-online.mjs",
+    "deploy": "npm --prefix server run deploy",
+    "tail": "npm --prefix server run tail"
   },
   "dependencies": {
     "react": "^18.3.1",

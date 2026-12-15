@@ -91,7 +91,9 @@ it at this scale.
 2. Set the real origin in `wrangler.toml` under `[env.production.vars]`.
    `ALLOWED_ORIGINS` is what stops other sites using this server as free
    infrastructure, so it must match where the game is actually served from.
-3. `npm run deploy`
+3. `npm run deploy` - from this directory. The root `package.json` also has
+   a `deploy` script that delegates here, because running it from the project
+   root is the obvious thing to try and used to fail with "Missing script".
 4. Point the game at the deployed URL (`wss://throttlekeys-rooms.<account>.workers.dev`
    or a custom domain), and `npm run tail` to watch it live.
 
