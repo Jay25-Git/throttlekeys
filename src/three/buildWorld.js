@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { buildSkyline } from './skyline.js'
+import { buildTrees } from './foliage.js'
+import { PAVING_TYPES, pavingTextures } from './paving.js'
 
 export const MIN_ROAD_HALF_WIDTH = 12
 const TILE_LENGTH = 20 // metres of road per texture tile
@@ -100,6 +102,57 @@ function sweepRibbon(track, { from, to, left, right, y = 0 }) {
   return geo
 }
 
+// --- Ground -----------------------------------------------------------
+// Flat paved city ground either side of the road.
+//
+// This replaced a swept, noise-displaced grass field. The waves looked good
+// and cost a grid of some fifteen thousand vertices that had to be rebuilt
+// every race; flat ground is two vertices a row and the frame time went to
+// the cars and the city instead. The paving carries the detail now, in a
+// texture, which is free.
+//
+// The pattern is the game's choice, not the player's: one of five, picked at
+// random when the race is built.
+
+// One paved sweep, with UVs measured in metres so the tile repeats at its
+// true size however wide the apron is.
+//
+// `inner` matters: the apron used to run clean under the road, two
+// centimetres below it, and two coplanar-ish surfaces that far from the
+// camera flicker as the depth buffer loses the ability to tell them apart.
+// Now it starts at the far edge of the kerb and the road is the only thing
+// drawn over the road.
+function sweepPaving(track, { from, to, inner, outer, px, py, side, y = -0.02 }) {
+  const pos = []
+  const uv = []
+  const idx = []
+  let rows = 0
+
+  for (let z = from; z <= to; z += STEP) {
+    const a = track.placeAt(z, side * inner)
+    const b = track.placeAt(z, side * outer)
+    pos.push(a.x, y, a.z, b.x, y, b.z)
+    uv.push((side * inner) / px, z / py, (side * outer) / px, z / py)
+    rows++
+  }
+  for (let i = 0; i < rows - 1; i++) {
+    const p = i * 2
+    idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3)
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
+  return geo
+}
+
+// The ground is flat now, so anything standing on it stands at zero. Kept as
+// a function because the trees ask the world where the ground is, and that
+// should stay true if the ground ever stops being flat again.
+export const groundHeightAt = () => 0
+
 // A vertical strip, for barriers and kerb faces.
 function sweepWall(track, { from, to, offset, bottom, top }) {
   const pos = []
@@ -171,13 +224,34 @@ export function buildWorld(scene, { raceDistance, laneXs, track }) {
   const from = -RUN_IN
   const to = raceDistance + RUN_OUT
 
-  // --- Ground: a wide apron swept with the road, so the verge turns too ---
-  const ground = new THREE.Mesh(
-    sweepRibbon(track, { from: from - 200, to: to + 200, left: -420, right: 420, y: -0.02 }),
-    new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 1 }),
-  )
-  ground.receiveShadow = true
-  group.add(ground)
+  // --- Ground: flat paving, swept with the road so the verge turns too ---
+  const paving = PAVING_TYPES[Math.floor(Math.random() * PAVING_TYPES.length)]
+  const paved = pavingTextures(paving, 1 + Math.floor(Math.random() * 999))
+  paved.map.wrapS = paved.map.wrapT = THREE.RepeatWrapping
+  paved.bump.wrapS = paved.bump.wrapT = THREE.RepeatWrapping
+  const pavingMat = new THREE.MeshStandardMaterial({
+    map: paved.map,
+    bumpMap: paved.bump,
+    bumpScale: 1.2,
+    roughness: 0.88,
+  })
+  // One apron per side, starting outside the kerb, so nothing is drawn twice.
+  for (const side of [-1, 1]) {
+    const ground = new THREE.Mesh(
+      sweepPaving(track, {
+        from: from - 200,
+        to: to + 200,
+        inner: ROAD_HALF_WIDTH + 1.05,
+        outer: 420,
+        px: paved.px,
+        py: paved.py,
+        side,
+      }),
+      pavingMat,
+    )
+    ground.receiveShadow = true
+    group.add(ground)
+  }
 
   // --- Road ---
   const tex = roadTexture(laneXs, ROAD_HALF_WIDTH)
@@ -267,7 +341,17 @@ export function buildWorld(scene, { raceDistance, laneXs, track }) {
     ),
   )
 
-  group.add(buildSkyline({ from, to, track }))
+  const skyline = buildSkyline({ from, to, track })
+  group.add(skyline)
+  group.add(
+    buildTrees({
+      from: from - 60,
+      to: to + 60,
+      track,
+      roadEdge: ROAD_HALF_WIDTH,
+      heightAt: groundHeightAt,
+    }),
+  )
 
   // --- Start and finish ---
   const stripeMat = new THREE.MeshStandardMaterial({ map: checkerTexture(16, 2), roughness: 0.7 })
@@ -284,6 +368,17 @@ export function buildWorld(scene, { raceDistance, laneXs, track }) {
   group.add(buildGate(track, raceDistance, ROAD_HALF_WIDTH))
 
   scene.add(group)
+  // One handle for everything the race loop or the time-of-day switch needs
+  // to reach inside the world.
+  group.userData = {
+    setNight(k) {
+      skyline.userData.setNight?.(k)
+    },
+    update(t) {
+      skyline.userData.update?.(t)
+    },
+  }
+
   return group
 }
 

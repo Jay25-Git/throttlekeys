@@ -127,7 +127,7 @@
 .loader__fill {
   height: 100%;
   border-radius: 4px;
-  background: linear-gradient(90deg, #2a6fc4, var(--series-1));
+  background: linear-gradient(90deg, var(--series-1-deep), var(--series-1));
   box-shadow: 0 0 14px rgba(57, 135, 229, 0.8);
   transition: width 0.22s ease-out;
 }
@@ -225,4 +225,28 @@
 .gate__keys {
   font-size: 0.7rem;
   color: var(--muted);
+}
+
+/* Credits sits next to fullscreen in the top corner. */
+.shell__tools {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.shell__tools .btn {
+  text-decoration: none;
+}
+
+/* Three buttons is a lot for a narrow window; the wordiest one steps back. */
+@media (max-width: 720px) {
+  .shell__tools {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .shell__tools .btn {
+    font-size: 0.85rem;
+    padding: 0.4rem 0.6rem;
+  }
 }

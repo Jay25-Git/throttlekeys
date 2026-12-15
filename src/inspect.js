@@ -2,7 +2,7 @@
 // judged. Open /inspect.html; ?angle=rear|front|side|three-quarter picks the
 // view, ?color=#rrggbb the paint.
 import * as THREE from 'three'
-import { buildCar } from './three/buildCar.js'
+import { buildCar, preloadCar } from './three/carKit.js'
 import { buildInterior, DRIVER_EYE } from './three/buildInterior.js'
 import { addLights, createEnvironment, createSkyTexture } from './three/env.js'
 
@@ -30,7 +30,9 @@ ground.rotation.x = -Math.PI / 2
 ground.receiveShadow = true
 scene.add(ground)
 
-const car = buildCar(new THREE.Color(params.get('color') || '#d95926'))
+const carId = new URLSearchParams(location.search).get('car') || 'veneno'
+await preloadCar(carId, { mode: 'showroom' })
+const car = buildCar(new THREE.Color(params.get('color') || '#d95926'), carId, 'showroom')
 scene.add(car)
 
 const cockpit = params.get('angle') === 'cockpit'
@@ -76,4 +78,6 @@ inspectFill.position.set(4, 6, 6)
 scene.add(inspectFill)
 
 renderer.render(scene, camera)
+// Exposed so tooling can walk the car and check what actually got built.
+window.__car = car
 window.__ready = true

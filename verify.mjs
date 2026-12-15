@@ -174,7 +174,15 @@ const legs = ramp.slice(1).map((v, i) => Number((v - ramp[i]).toFixed(2)))
 log(`  average bot progress ${ramp.join(' -> ')}%  (per 2s: ${legs.join(', ')})`)
 check('nobody boosts off the line', ramp[0] <= 3, `${ramp[0]}% at GO`)
 check('bots build speed as they settle in', legs[legs.length - 1] > legs[0] * 1.25, legs.join(','))
-const spread = await botPcts()
+// The leaderboard rounds progress to whole percent, and six seconds in the
+// bots are all on 4% whatever their speed - so this used to fail about half
+// the time on rounding alone. Wait until they have covered enough ground for
+// a percent to mean something, then compare.
+let spread = await botPcts()
+for (let i = 0; i < 12 && Math.max(...spread) < 12; i++) {
+  await page.waitForTimeout(1000)
+  spread = await botPcts()
+}
 check('bots are not in lockstep', new Set(spread).size > 1, spread.join('/'))
 
 log('\n== Driving ==')
@@ -224,7 +232,10 @@ check(
 
 log('\n== Lift off: the car coasts to a stop ==')
 // Get back up to speed first - the mistyping test above left the car crawling.
-await typeAhead(30, 95)
+// Enough to push the caret inside the lookahead window whatever length the
+// random opening block happened to be: typing exactly to the boundary used
+// to leave this a character or two short.
+await typeAhead(90, 95)
 
 // By now the caret is inside the lookahead window, so the stream must have
 // topped itself up rather than running out of words.

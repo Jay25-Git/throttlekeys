@@ -15,9 +15,20 @@ import {
   describeRace,
   levelToWpm,
 } from '../data/difficulty.js'
+import { CARS, paintHex } from '../three/carKit.js'
+import { TIMES, TIME_IDS } from '../three/env.js'
 import '../styles/menu.css'
 
-export default function Menu({ onPlay, initial, onOnline }) {
+export default function Menu({
+  onPlay,
+  initial,
+  onOnline,
+  carId,
+  carPaint,
+  timeOfDay,
+  onTimeOfDay,
+  onGarage,
+}) {
   const [difficultyId, setDifficultyId] = useState(initial?.difficultyId ?? 'medium')
   const [botCount, setBotCount] = useState(initial?.botCount ?? DEFAULT_BOTS)
   const [botLevel, setBotLevel] = useState(initial?.botLevel ?? DEFAULT_LEVEL)
@@ -38,13 +49,57 @@ export default function Menu({ onPlay, initial, onOnline }) {
     }
   }
 
-  const play = () => onPlay({ difficultyId, botCount, botLevel, raceMeters })
+  const play = () =>
+    onPlay({ difficultyId, botCount, botLevel, raceMeters, carId, carPaint, timeOfDay })
 
   return (
     <div className="menu">
       <p className="menu__tagline">
         Pick your words, set the pace, and out-type the grid to the line.
       </p>
+
+      <div className="menu__play">
+        <button type="button" className="btn btn--play" onClick={play}>
+          Play
+        </button>
+        <button type="button" className="btn" onClick={onOnline}>
+          Race other people
+        </button>
+      </div>
+
+      <section className="menu__section">
+        <h2 className="menu__heading">Your car</h2>
+        <button type="button" className="carpick" onClick={onGarage}>
+          <span
+            className="carpick__dot"
+            style={{
+              '--swatch': `#${paintHex(carPaint, carId).toString(16).padStart(6, '0')}`,
+            }}
+            aria-hidden="true"
+          />
+          <span className="carpick__name">{CARS[carId].label}</span>
+          <span className="carpick__go">Change</span>
+        </button>
+      </section>
+
+      <section className="menu__section">
+        <h2 className="menu__heading">Time of day</h2>
+        <div className="whenrow" role="radiogroup" aria-label="Time of day">
+          {TIME_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={timeOfDay === id}
+              className={`whenopt ${timeOfDay === id ? 'whenopt--on' : ''}`}
+              onClick={() => onTimeOfDay(id)}
+            >
+              <span className="whenopt__label">{TIMES[id].label}</span>
+              <span className="whenopt__hint">{TIMES[id].hint}</span>
+            </button>
+          ))}
+        </div>
+      </section>
 
       <section className="menu__section">
         <h2 className="menu__heading">What you type</h2>
@@ -135,14 +190,6 @@ export default function Menu({ onPlay, initial, onOnline }) {
         </div>
       </section>
 
-      <div className="menu__play">
-        <button type="button" className="btn btn--play" onClick={play}>
-          Play
-        </button>
-        <button type="button" className="btn" onClick={onOnline}>
-          Race other people
-        </button>
-      </div>
     </div>
   )
 }

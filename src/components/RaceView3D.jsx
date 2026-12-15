@@ -10,6 +10,7 @@ export default function RaceView3D({
   phase,
   cameraMode,
   mirror,
+  timeOfDay,
   onProgress,
   onReady,
 }) {
@@ -65,6 +66,10 @@ export default function RaceView3D({
   useEffect(() => {
     sceneRef.current?.setMirror(mirror)
   }, [mirror])
+
+  useEffect(() => {
+    sceneRef.current?.setTimeOfDay(timeOfDay)
+  }, [timeOfDay])
 
   return <canvas ref={canvasRef} className="race3d" aria-hidden="true" />
 }

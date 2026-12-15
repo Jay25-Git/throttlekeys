@@ -23,10 +23,23 @@ export async function createRoom() {
   return code
 }
 
-export function joinRoom({ code, name, on = {} }) {
+// The rooms anyone can walk into. Returns [] rather than throwing: a lobby
+// list that cannot be fetched is a worse screen, not a broken one.
+export async function listRooms() {
+  try {
+    const res = await fetch(`${ROOMS_URL}/rooms`)
+    if (!res.ok) return []
+    const { rooms } = await res.json()
+    return Array.isArray(rooms) ? rooms : []
+  } catch {
+    return []
+  }
+}
+
+export function joinRoom({ code, name, car = '', on = {} }) {
   const url = `${ROOMS_URL.replace(/^http/, 'ws')}/ws?code=${encodeURIComponent(
     code,
-  )}&name=${encodeURIComponent(name)}`
+  )}&name=${encodeURIComponent(name)}&car=${encodeURIComponent(car)}`
   const ws = new WebSocket(url)
 
   // Clock offset, measured rather than assumed. The countdown is a server

@@ -12,8 +12,12 @@
   --hairline: rgba(255, 255, 255, 0.1);
   --grid: #2c2c2a;
 
-  /* Chart roles — validated against --surface for dark (see dataviz) */
-  --series-1: #3987e5;
+  /* The accent. Black, white and red: --series-1 is the red everything
+     keys off, and it is a slightly orange red rather than a pure one so it
+     stays legible against the near-black surfaces and does not vibrate the
+     way pure #f00 does on a dark screen. */
+  --series-1: #e0313b;
+  --series-1-deep: #8f1b22;
   --status-critical: #d03b3b;
   --status-good: #0ca30c;
 
@@ -107,7 +111,7 @@ kbd {
 }
 
 .btn--play {
-  background: linear-gradient(180deg, #4b95ec, #2a6fc4);
+  background: linear-gradient(180deg, var(--series-1), var(--series-1-deep));
   border-color: transparent;
   font-size: 1.05rem;
   padding: 0.85rem 2.6rem;

@@ -107,6 +107,20 @@ socket and the clock sync, `useRoom.js` owns it across screens - and from
 local bots or people. `node verify-online.mjs` in the project root drives two real browsers
 through a race against this server and checks both screens agreed.
 
+## Finding a room
+
+`GET /rooms` lists the rooms anyone can walk into, so a player without a code
+is not stuck waiting for someone to send them one.
+
+Rooms are Durable Objects and know nothing about each other, so one more
+object - `LobbyIndex`, addressed by the fixed name `global` - holds the index.
+Every room announces itself when its roster or phase changes, and drops out
+when the last person leaves. Entries also expire after three minutes: a room
+evicted mid-race never gets to say goodbye, so the list has to heal on its own.
+
+The announce is fire-and-forget. If the index is unreachable the race still
+runs; you just cannot browse to it.
+
 ## Still worth doing
 
 - **Reconnect.** A dropped socket currently ends the race for that player

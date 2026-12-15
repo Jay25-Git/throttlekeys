@@ -1,16 +1,20 @@
 import * as THREE from 'three'
 import {
+  applyLighting,
   addLights,
   addSun,
   createEnvironment,
   createSkyTexture,
+  DEFAULT_TIME,
   positionSun,
   SKY_LOW,
   SUN_DIRECTION,
+  TIMES,
+  timeOrDefault,
 } from './env.js'
 import Birds from './birds.js'
 import { SCENERY_LAYER } from './skyline.js'
-import { buildCar, disposeCar, updateCar } from './buildCar.js'
+import { buildCar, disposeCar, preloadCars, updateCar } from './carKit.js'
 import { buildWorld, disposeWorld } from './buildWorld.js'
 import RearMirror from './mirror.js'
 import { createTrack } from './track.js'
@@ -44,11 +48,20 @@ export default class RaceScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
     this.scene = new THREE.Scene()
+    // Exposed for the performance probe, which counts what is on the grid.
+    if (typeof window !== 'undefined') {
+      window.__scene = this.scene
+      window.__renderer = this.renderer
+    }
     this.scene.background = createSkyTexture()
     this.scene.environment = createEnvironment(this.renderer)
     this.scene.fog = new THREE.Fog(SKY_LOW, 70, 460)
 
-    this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.3, 2400)
+    // The far plane sits just past the fog, not two kilometres out. Fog hides
+    // distant scenery but does not cull it: with a 2400m frustum the whole
+    // city and every tree on the road was being drawn and then fogged to
+    // invisible. Pulling it in lets the chunked scenery actually be culled.
+    this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.3, 520)
     this.camera.layers.enable(SCENERY_LAYER)
     this.lights = addLights(this.scene, SCENERY_LAYER)
     this.sun = addSun(this.scene)
@@ -96,6 +109,8 @@ export default class RaceScene {
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
     const steps = [
+      // Only the models this grid actually uses are fetched.
+      ['Rolling out the cars', () => preloadCars([...new Set(racers.map((r) => r.carId))])],
       ['Laying the road', () => {
         this.track = createTrack({ raceDistance: state.raceDistance })
         state.track = this.track
@@ -104,6 +119,18 @@ export default class RaceScene {
           laneXs,
           track: this.track,
         })
+        // The time of day is chosen before the world exists, so the city has
+        // to be told once it does - otherwise night falls on everything
+        // except the windows.
+        this.world.userData?.setNight?.(TIMES[timeOrDefault(this.timeOfDay)].night)
+        // The road, the city and the trees never move. Freezing their
+        // matrices takes a thousand-odd objects out of the per-frame matrix
+        // update without changing where any of them are.
+        this.world.traverse((o) => {
+          o.updateMatrix()
+          o.matrixAutoUpdate = false
+          o.matrixWorldNeedsUpdate = true
+        })
       }],
       ['Raising the skyline', () => {
         this.birds = new Birds(this.scene, { raceDistance: state.raceDistance })
@@ -111,7 +138,9 @@ export default class RaceScene {
       ...racers.map((racer) => [
         `Rolling out ${racer.name}`,
         () => {
-          const car = buildCar(new THREE.Color(racer.accent))
+          const car = buildCar(new THREE.Color(racer.accent), racer.carId, 'race', {
+            shadows: !!racer.isPlayer,
+          })
           car.position.set(racer.lane, 0, 0)
           this.scene.add(car)
           this.cars.set(racer.id, car)
@@ -136,7 +165,7 @@ export default class RaceScene {
       onProgress(i / steps.length, label)
       await frame()
       if (this.disposed || this.state !== state) return
-      run()
+      await run()
     }
 
     onProgress(1, 'Ready')
@@ -148,6 +177,48 @@ export default class RaceScene {
     // Both views are outside the car, so the whole shell stays visible either
     // way - from the bonnet camera you see your own nose stretching away.
     this.cameraMode = mode === 'cockpit' ? 'cockpit' : 'chase'
+  }
+
+  // The time of day. Sky, fog, every light, the exposure and the city's own
+  // windows all move together; switching only some of them reads as a bug.
+  //
+  // Skies are built once each and kept: the environment is a PMREM, far too
+  // expensive to regenerate every time somebody changes their mind.
+  setTimeOfDay(id) {
+    const timeId = timeOrDefault(id)
+    if (this.timeOfDay === timeId) return
+    this.timeOfDay = timeId
+    const time = TIMES[timeId]
+
+    if (!this.skies) this.skies = new Map()
+    if (!this.skies.has(timeId)) {
+      this.skies.set(timeId, {
+        background: createSkyTexture(timeId),
+        environment: createEnvironment(this.renderer, timeId),
+      })
+    }
+    const sky = this.skies.get(timeId)
+    this.scene.background = sky.background
+    this.scene.environment = sky.environment
+
+    const [fogColour, near, far] = time.fog
+    this.scene.fog.color.set(fogColour)
+    this.scene.fog.near = near
+    this.scene.fog.far = far
+
+    // Pull the far plane in behind the fog. Anything past the fog's far
+    // distance is already invisible, but it is still being drawn - and the
+    // city is most of what the frame costs. Morning fogs in at 200m, so this
+    // alone stops two thirds of the scenery being submitted there, with
+    // nothing to see for it.
+    this.camera.far = far + 40
+    this.camera.updateProjectionMatrix()
+
+    applyLighting(this.lights, timeId)
+    // The sun disc belongs to the skies that actually have one in them.
+    if (this.sun) this.sun.visible = time.sun
+    this.renderer.toneMappingExposure = time.exposure
+    this.world?.userData?.setNight?.(time.night)
   }
 
   setMirror(on) {
@@ -202,6 +273,8 @@ export default class RaceScene {
       updateCar(car, { speed: racer.speed, dt, braking: accel < -2 })
     }
 
+    // Blinking aviation lights on the towers.
+    this.world?.userData?.update?.(now / 1000)
     this.updateCamera(state, dt, phase)
     this.updateShadowFocus(state)
     this.birds?.update(dt, state.player.distance)

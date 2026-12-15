@@ -52,7 +52,8 @@ console.log('\n== Joining by invite link ==')
 await guest.goto(`${URL}#/play/${code}`, { waitUntil: 'networkidle' })
 await guest.locator('.consent__btn', { hasText: 'Reject' }).click()
 await guest.locator('.field__input').first().fill('Rival')
-await guest.locator('.btn', { hasText: 'Join' }).click()
+// The code box, specifically: the open-rooms list has Join buttons too.
+await guest.locator('.online__join .btn').click()
 await guest.waitForSelector('.roomcode')
 check('the link drops you into the same room', (await guest.locator('.roomcode').innerText()).trim() === code)
 
@@ -61,9 +62,30 @@ const names = await host.locator('.grid-list__name').allInnerTexts()
 check('the host sees both racers', names.length === 2, names.join())
 check('names are what was typed', names.join(' ').includes('Jay') && names.join(' ').includes('Rival'))
 
+// A third player with no code at all should still be able to find the room.
+const finder = await open('finder')
+await finder.goto(URL, { waitUntil: 'networkidle' })
+await finder.locator('.consent__btn', { hasText: 'Reject' }).click()
+await finder.locator('.btn', { hasText: 'Race other people' }).click()
+await finder.waitForSelector('.roomlist, .online__note')
+await finder.locator('.online__refresh').click()
+await finder.waitForFunction(
+  (wanted) => [...document.querySelectorAll('.roomlist__code')].some((e) => e.textContent.trim() === wanted),
+  code,
+  { timeout: 25000 },
+)
+check('an open room is listed without needing a code', true)
+const listing = await finder.locator('.roomlist__row', { hasText: code }).innerText()
+check('the listing names the host', listing.includes('Jay'), listing)
+await finder.screenshot({ path: 'shots/online-lobbies.png' })
+await finder.close()
+
 // A shorter race than the default, so the test is not a two-minute wait.
 console.log('\n== Host settings ==')
 await host.locator('.slider__input').first().fill('500')
+// Slow the bots right down: this test is about two humans racing each other,
+// and a bot winning makes that comparison meaningless.
+await host.locator('.slider__input').nth(2).fill('6')
 await guest.waitForFunction(() =>
   [...document.querySelectorAll('.online__note')].some((n) => n.textContent.includes('500 m')),
 )
@@ -106,7 +128,7 @@ await host.screenshot({ path: 'shots/online-racing.png' })
 const drive = async (page, text, wpm) => {
   const input = page.locator('.typing__input')
   const delay = Math.round(60000 / (wpm * 5))
-  await input.pressSequentially(text.slice(0, 140), { delay })
+  await input.pressSequentially(text.slice(0, 260), { delay })
 }
 
 await Promise.all([drive(host, textA, 150), drive(guest, textB, 85)])
@@ -122,17 +144,24 @@ check('the host sees the rival in the standings', standA.some((n) => n.includes(
 check('the rival sees the host', standB.some((n) => n.includes('Jay')), standB.join())
 check('both boards are the same size', standA.length === standB.length, `${standA.length} vs ${standB.length}`)
 
-// Your own car is always labelled "You", so the winner reads differently on
-// each screen even when both screens agree. That is the point of the check:
-// the host must be first on their own board AND on the rival's.
-const winnerOn = async (page) => (await page.locator('.standing__name').first().innerText()).trim()
-const [winA, winB] = await Promise.all([winnerOn(host), winnerOn(guest)])
-check('the faster typist won their own board', winA === 'You', winA)
-check('and the rival agrees it was the host', winB === 'Jay', winB)
-const youWonIsMutual = await guest.evaluate(
-  () => !document.querySelector('.standings__list li:first-child')?.classList.contains('standing--you'),
-)
-check('the rival does not also think they won', youWonIsMutual)
+// Your own car is always labelled "You", so each screen names the same racer
+// differently. What matters is not who won outright - a bot may well - but
+// that both screens agree the quicker human finished ahead of the slower one.
+const placeOf = (page, who) =>
+  page.evaluate(
+    (name) => {
+      const rows = [...document.querySelectorAll('.standings__list li')]
+      return rows.findIndex((li) => li.querySelector('.standing__name')?.textContent.trim() === name)
+    },
+    who,
+  )
+const [hostOnOwn, rivalOnHost] = await Promise.all([placeOf(host, 'You'), placeOf(host, 'Rival')])
+const [rivalOnOwn, hostOnRival] = await Promise.all([placeOf(guest, 'You'), placeOf(guest, 'Jay')])
+check('both humans are on the host board', hostOnOwn >= 0 && rivalOnHost >= 0, `${hostOnOwn}/${rivalOnHost}`)
+check('both humans are on the rival board', rivalOnOwn >= 0 && hostOnRival >= 0, `${rivalOnOwn}/${hostOnRival}`)
+check('the quicker human is ahead on their own board', hostOnOwn < rivalOnHost, `${hostOnOwn} vs ${rivalOnHost}`)
+check('and the rival agrees', hostOnRival < rivalOnOwn, `${hostOnRival} vs ${rivalOnOwn}`)
+
 await host.screenshot({ path: 'shots/online-results.png', fullPage: true })
 
 console.log('\n== Back to the room ==')

@@ -41,6 +41,9 @@ import {
 // simulation, and asking for one would cost far more than it is worth.
 
 const freshMeta = () => ({
+  // Remembered from the first joiner's URL so the room can name itself to
+  // the lobby index.
+  code: '',
   // 'lobby' or 'racing'. The countdown is not a third state: clients derive
   // it from goAt, so nobody's lights go out early because their socket was
   // slow.
@@ -120,12 +123,39 @@ export class RaceRoom {
     return sockets
       .map((ws) => this.attOf(ws))
       .filter(Boolean)
-      .map(({ id, name, ready, waiting, host }) => ({ id, name, ready, waiting, host }))
+      .map(({ id, name, car, ready, waiting, host }) => ({ id, name, car, ready, waiting, host }))
   }
 
   async broadcastRoster(sockets = this.sockets()) {
     const meta = await this.meta()
     this.broadcast({ t: S_ROSTER, racers: this.roster(sockets), phase: meta.phase })
+    await this.announce(sockets)
+  }
+
+  // Tell the lobby index what this room looks like now. Fire-and-forget: a
+  // failure here must never stop a race.
+  async announce(sockets = this.sockets()) {
+    if (!this.env?.LOBBY) return
+    const meta = await this.meta()
+    if (!meta.code) return
+    const roster = this.roster(sockets)
+    const body = {
+      code: meta.code,
+      players: roster.length,
+      phase: meta.phase,
+      host: roster.find((r) => r.host)?.name ?? '',
+      difficultyId: meta.config.difficultyId,
+      raceMeters: meta.config.raceMeters,
+    }
+    try {
+      const id = this.env.LOBBY.idFromName('global')
+      await this.env.LOBBY.get(id).fetch('https://lobby/announce', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+    } catch {
+      /* the index is a convenience, not a dependency */
+    }
   }
 
   // --- Joining ------------------------------------------------------------
@@ -148,6 +178,12 @@ export class RaceRoom {
     }
 
     const meta = await this.meta()
+    // The room learns its own code from the first person through the door.
+    const code = url.searchParams.get('code') ?? ''
+    if (code && meta.code !== code) {
+      meta.code = code
+      await this.commit()
+    }
     const pair = new WebSocketPair()
     const client = pair[0]
     const server = pair[1]
@@ -156,6 +192,7 @@ export class RaceRoom {
     const me = {
       id: crypto.randomUUID().slice(0, 8),
       name: cleanName(url.searchParams.get('name'), this.roster(existing)),
+      car: cleanCar(url.searchParams.get('car')),
       ready: false,
       // Arriving mid-race means watching this one out from the lobby rather
       // than being dropped onto a track everyone else is halfway down.
@@ -295,6 +332,7 @@ export class RaceRoom {
     // A race nobody finishes still has to end.
     await this.ctx.storage.setAlarm(meta.goAt + RACE_TIMEOUT_MS)
 
+    await this.announce()
     this.broadcast({
       t: S_START,
       seed: meta.seed,
@@ -399,6 +437,13 @@ function onTheClock(ms, goAt, now) {
   return ms <= now - goAt + CLOCK_SLACK_MS
 }
 
+// The car is only ever echoed back to other clients, which validate it
+// themselves, so this just has to be short and boring.
+function cleanCar(raw) {
+  const car = String(raw ?? '').toLowerCase()
+  return /^[a-z0-9]{1,16}$/.test(car) ? car : ''
+}
+
 function cleanName(raw, taken) {
   const stripped = String(raw ?? '')
     .split('')
@@ -415,9 +460,16 @@ function cleanName(raw, taken) {
   return base
 }
 
+// Mirrors TIME_IDS in the game. The room only has to know they are the five
+// strings it will accept; what they look like is the client's business.
+const TIMES_OF_DAY = ['morning', 'noon', 'evening', 'night']
+
 function sanitiseConfig(msg, current) {
   const ids = ['easy', 'medium', 'hard', 'extreme', 'hacker', 'god']
   return {
+    // Undefined means "not part of this update", which is how a host can
+    // move one slider without resetting the rest.
+    timeOfDay: TIMES_OF_DAY.includes(msg.timeOfDay) ? msg.timeOfDay : current.timeOfDay,
     difficultyId: ids.includes(msg.difficultyId) ? msg.difficultyId : current.difficultyId,
     raceMeters: clamp(msg.raceMeters ?? current.raceMeters, 400, 4000),
     botLevel: clamp(msg.botLevel ?? current.botLevel, 1, 100),

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createRoom, joinRoom } from './roomClient.js'
+import { createRoom, joinRoom, listRooms } from './roomClient.js'
 
 // Owns the socket for as long as the player is in a room.
 //
@@ -14,6 +14,7 @@ export function useRoom(handlers) {
   const [racers, setRacers] = useState([])
   const [config, setConfig] = useState(null)
   const [error, setError] = useState(null)
+  const [rooms, setRooms] = useState(null) // null = not fetched yet
 
   const net = useRef(null)
   const roster = useRef([])
@@ -46,6 +47,7 @@ export function useRoom(handlers) {
       net.current = joinRoom({
         code: roomCode,
         name,
+        car: live.current.carId,
         on: {
           welcome: (msg) => {
             identity.current = msg.you
@@ -65,7 +67,12 @@ export function useRoom(handlers) {
           config: (msg) => setConfig(msg.config),
           start: (msg) => {
             setStatus('racing')
+            // Who is driving what, so every screen draws the right cars.
+            const cars = Object.fromEntries(roster.current.map((r) => [r.id, r.car]))
             live.current.onStart?.({
+              cars,
+              carId: live.current.carId,
+              carPaint: live.current.carPaint,
               seed: msg.seed,
               botSeed: msg.botSeed,
               goAt: msg.goAt,
@@ -112,7 +119,13 @@ export function useRoom(handlers) {
     [join],
   )
 
+  const refreshRooms = useCallback(async () => {
+    setRooms(await listRooms())
+  }, [])
+
   return {
+    rooms,
+    refreshRooms,
     status,
     code,
     you,

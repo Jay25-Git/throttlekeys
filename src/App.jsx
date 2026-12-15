@@ -3,6 +3,10 @@ import { useRaceEngine } from './engine/useRaceEngine.js'
 import { useRoom } from './net/useRoom.js'
 import Menu from './components/Menu.jsx'
 import Online from './components/Online.jsx'
+import Garage from './components/Garage.jsx'
+import Backdrop from './components/Backdrop.jsx'
+import { DEFAULT_CAR, isCarId } from './three/carKit.js'
+import { DEFAULT_TIME } from './three/env.js'
 import Countdown from './components/Countdown.jsx'
 import RaceView3D from './components/RaceView3D.jsx'
 import RaceHud from './components/RaceHud.jsx'
@@ -10,11 +14,12 @@ import TypingBox from './components/TypingBox.jsx'
 import LoadingOverlay from './components/LoadingOverlay.jsx'
 import StartGate from './components/StartGate.jsx'
 import Results from './components/Results.jsx'
-import SiteFooter from './components/SiteFooter.jsx'
+import SiteFooter, { suggestionLink } from './components/SiteFooter.jsx'
 import ConsentBanner from './components/ConsentBanner.jsx'
 import { GRANTED, DENIED, clearConsent, loadAds, readConsent, saveConsent } from './consent.js'
 import PrivacyPolicy from './components/PrivacyPolicy.jsx'
 import Terms from './components/Terms.jsx'
+import Credits from './components/Credits.jsx'
 import './styles/app.css'
 
 const ON_TRACK = ['loading', 'ready', 'countdown', 'racing']
@@ -26,6 +31,11 @@ export default function App() {
   const fullscreen = useFullscreen()
 
   const [cameraMode, setCameraMode] = useState('chase')
+  // The car the player drives. Held here rather than persisted: the game
+  // still stores nothing between visits.
+  const [carId, setCarId] = useState(DEFAULT_CAR)
+  const [carPaint, setCarPaint] = useState('factory')
+  const [timeOfDay, setTimeOfDay] = useState(DEFAULT_TIME)
   const [mirror, setMirror] = useState(false)
   const route = useHashRoute()
   const [consent, setConsent] = useState(readConsent)
@@ -33,6 +43,8 @@ export default function App() {
   // The socket lives here rather than in the lobby screen, which unmounts the
   // moment the race starts.
   const room = useRoom({
+    carId,
+    carPaint,
     onStart: race.startOnline,
     onProgress: race.onRemoteProgress,
     onFinished: race.onRemoteFinish,
@@ -99,6 +111,7 @@ export default function App() {
             phase={phase}
             cameraMode={cameraMode}
             mirror={mirror}
+            timeOfDay={race.config?.timeOfDay ?? timeOfDay}
             onProgress={race.reportProgress}
             onReady={race.onSceneReady}
           />
@@ -145,15 +158,32 @@ export default function App() {
         />
       )}
 
+      {/* Only on the menus: during a race the canvas covers the window and a
+          video nobody can see is a core the race wants back. */}
+      {!onTrack && <Backdrop />}
+
       {!onTrack && (
         <div className="shell">
           <header className="shell__header">
             <a className="shell__logo" href="#/">
               Throttle<span>Keys</span>
             </a>
-            <button className="btn btn--ghost" onClick={fullscreen.toggle}>
-              {fullscreen.active ? 'Exit fullscreen' : 'Fullscreen'}
-            </button>
+            <div className="shell__tools">
+              <a
+                className="btn btn--ghost"
+                href={suggestionLink()}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                Suggest improvements
+              </a>
+              <a className="btn btn--ghost" href="#/credits">
+                Credits
+              </a>
+              <button className="btn btn--ghost" onClick={fullscreen.toggle}>
+                {fullscreen.active ? 'Exit fullscreen' : 'Fullscreen'}
+              </button>
+            </div>
           </header>
 
           <main className="shell__main">
@@ -161,9 +191,25 @@ export default function App() {
               <PrivacyPolicy />
             ) : route === '/terms' ? (
               <Terms />
+            ) : route === '/credits' ? (
+              <Credits />
             ) : (
               <>
+                {phase === 'menu' && route === '/garage' && (
+                  <Garage
+                    selected={carId}
+                    selectedPaint={carPaint}
+                    onSelect={(id, paint) => {
+                      if (isCarId(id)) setCarId(id)
+                      setCarPaint(paint)
+                    }}
+                    onClose={() => {
+                      window.location.hash = '#/'
+                    }}
+                  />
+                )}
                 {phase === 'menu' &&
+                  route !== '/garage' &&
                   (online.active ? (
                     <Online
                       room={room}
@@ -177,6 +223,13 @@ export default function App() {
                     <Menu
                       onPlay={race.start}
                       initial={race.config}
+                      carId={carId}
+                      carPaint={carPaint}
+                      timeOfDay={timeOfDay}
+                      onTimeOfDay={setTimeOfDay}
+                      onGarage={() => {
+                        window.location.hash = '#/garage'
+                      }}
                       onOnline={() => {
                         window.location.hash = '#/play'
                       }}

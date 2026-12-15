@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDifficulty, levelToStumbleRate, levelToWpm, levelToWpmRange } from '../data/difficulty.js'
 import { buildPassage, pickSentence } from '../data/textBank.js'
-import { PLAYER_ACCENT, laneAccent } from '../data/botNames.js'
+import { laneAccent } from '../data/botNames.js'
 import { makeRng, unseeded } from '../data/rng.js'
+import { DEFAULT_CAR, assignBotCars, isCarId, paintHex } from '../three/carKit.js'
+import { timeOrDefault } from '../three/env.js'
 import { createBots, paceMultiplier } from './bots.js'
 import { computeStats } from './stats.js'
 import {
@@ -72,6 +74,12 @@ export function useRaceEngine() {
   // clock - but from here down the two are the same race.
   const begin = useCallback((options) => {
     const { difficultyId, botCount, botLevel, raceMeters, room = null } = options
+    // The car the player picked in the garage; the grid fills out around it.
+    const carId = isCarId(options.carId) ? options.carId : DEFAULT_CAR
+    const timeOfDay = timeOrDefault(options.timeOfDay)
+    // The paint picked in the garage is the player's colour everywhere: on
+    // the car, on the leaderboard dot and in the standings.
+    const accent = `#${paintHex(options.carPaint, carId).toString(16).padStart(6, '0')}`
     const difficulty = getDifficulty(difficultyId)
     const raceDistance = raceMeters
 
@@ -90,6 +98,10 @@ export function useRaceEngine() {
     const grid = room ? room.grid : null
     const botSlots = grid ? grid.filter((id) => isBotId(id)).length : botCount
     const bots = createBots(opponents, botSlots, estimatedSeconds, botRng)
+    // A varied grid, drawn deterministically so an online race looks the same
+    // on every screen, and kept under the triangle budget so it holds a frame
+    // rate however heavy a car the player picked.
+    assignBotCars(carId, bots, botRng)
 
     const field = grid ? grid.length : botSlots + 1
     const laneX = (i) => (i - (field - 1) / 2) * LANE_WIDTH
@@ -97,7 +109,8 @@ export function useRaceEngine() {
     const player = {
       id: room ? room.you.id : 'player',
       name: 'You',
-      accent: PLAYER_ACCENT,
+      accent,
+      carId,
       isPlayer: true,
       lane: 0,
       speed: 0,
@@ -124,7 +137,12 @@ export function useRaceEngine() {
           bot.accent = laneAccent(i)
           others.push(bot)
         } else {
-          others.push(remoteRacer(id, names.get(id) ?? 'Racer', laneX(i), laneAccent(i)))
+          const racer = remoteRacer(id, names.get(id) ?? 'Racer', laneX(i), laneAccent(i))
+          // `??` is not enough here: the server sends an empty string for a
+          // racer who announced no car, and an empty string is not nullish.
+          const theirs = room.cars?.[id]
+          racer.carId = isCarId(theirs) ? theirs : DEFAULT_CAR
+          others.push(racer)
         }
       })
     } else {
@@ -168,6 +186,9 @@ export function useRaceEngine() {
       lastSampleAt: 0,
       lastHudAt: 0,
       topSpeed: 0,
+      // Smoothed frame rate for the HUD. A raw per-frame number flickers
+      // too much to read, so it eases towards the truth.
+      fps: 0,
       keystrokes: [],
       samples: [],
       progress: [{ t: 0, chars: 0 }],
@@ -175,7 +196,7 @@ export function useRaceEngine() {
     }
 
     clearTimers()
-    setConfig({ difficultyId, botCount: botSlots, botLevel, raceMeters })
+    setConfig({ difficultyId, botCount: botSlots, botLevel, raceMeters, carId, timeOfDay })
     setTarget(opening.text)
     setTyped('')
     setResults(null)
@@ -198,6 +219,10 @@ export function useRaceEngine() {
         botLevel: room.config.botLevel,
         raceMeters: room.config.raceMeters,
         botCount: 0,
+        carId: room.carId,
+        carPaint: room.carPaint,
+        // The host decides what time of day the room races at.
+        timeOfDay: room.config.timeOfDay,
         room,
       }),
     [begin],
@@ -357,6 +382,10 @@ export function useRaceEngine() {
       const now = performance.now()
 
       if (phase === 'racing' && s.goAt != null) {
+        const frameMs = now - s.lastFrameAt
+        if (frameMs > 0 && frameMs < 500) {
+          s.fps += (1000 / frameMs - s.fps) * (s.fps ? 0.08 : 1)
+        }
         const dt = Math.min(now - s.lastFrameAt, MAX_FRAME_DELTA_MS) / 1000
         s.lastFrameAt = now
         stepPhysics(s, dt, now)
@@ -577,6 +606,7 @@ function readHud(s, now) {
   }))
 
   return {
+    fps: Math.round(s.fps),
     kmh: Math.round(mpsToKmh(player.speed)),
     wpm: elapsedMs > 0 ? Math.round(player.chars / 5 / (elapsedMs / 60000)) : 0,
     accuracy: total ? Math.round((correct / total) * 100) : 100,

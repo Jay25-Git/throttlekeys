@@ -1,6 +1,7 @@
 import { RaceRoom } from './room.js'
+import { LobbyIndex } from './lobby.js'
 
-export { RaceRoom }
+export { RaceRoom, LobbyIndex }
 
 // The Worker is only a doorman. It checks where the request came from, turns a
 // room code into a Durable Object, and hands the socket over. All the state
@@ -28,6 +29,15 @@ export default {
     // is free infrastructure for whoever copies the URL out of devtools.
     if (!originAllowed(origin, env)) {
       return new Response('origin not allowed', { status: 403 })
+    }
+
+    // The open rooms anyone may walk into, so a player without a code is not
+    // stuck waiting for someone to send them one.
+    if (url.pathname === '/rooms') {
+      const id = env.LOBBY.idFromName('global')
+      const res = await env.LOBBY.get(id).fetch('https://lobby/list')
+      const body = await res.json()
+      return json(body, origin, env)
     }
 
     if (url.pathname === '/new') {

@@ -195,7 +195,7 @@
 }
 
 .consent__btn--accept {
-  background: linear-gradient(180deg, #4b95ec, #2a6fc4);
+  background: linear-gradient(180deg, var(--series-1), var(--series-1-deep));
   border-color: transparent;
 }
 

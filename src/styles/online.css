@@ -222,3 +222,74 @@
     font-size: 2rem;
   }
 }
+
+/* ---- Open rooms ---- */
+
+.online__refresh {
+  font: inherit;
+  font-size: 0.75rem;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink-2);
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  margin-left: 0.6rem;
+  padding: 0;
+  cursor: pointer;
+}
+
+.online__refresh:hover {
+  color: var(--ink);
+}
+
+.roomlist {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.roomlist__row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  text-align: left;
+}
+
+.roomlist__code {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+}
+
+.roomlist__who {
+  display: flex;
+  flex-direction: column;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  min-width: 0;
+}
+
+.roomlist__meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.roomlist__count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .roomlist__meta {
+    display: none;
+  }
+}

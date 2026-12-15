@@ -11,6 +11,7 @@ import {
   levelToWpm,
 } from '../data/difficulty.js'
 import { GRID_MAX, GRID_MIN } from '../net/limits.js'
+import { TIMES, TIME_IDS } from '../three/env.js'
 import { Slider } from './Menu.jsx'
 import '../styles/online.css'
 
@@ -27,6 +28,13 @@ export default function Online({ room, initialCode, onExit }) {
   useEffect(() => {
     if (initialCode) setCode(initialCode.toUpperCase())
   }, [initialCode])
+
+  // Fetch the open rooms once on arrival, so the first thing a player without
+  // a code sees is somewhere to go.
+  const { refreshRooms } = room
+  useEffect(() => {
+    refreshRooms()
+  }, [refreshRooms])
 
   if (status === 'lobby' || status === 'racing') {
     return <Lobby room={room} onExit={onExit} />
@@ -61,6 +69,47 @@ export default function Online({ room, initialCode, onExit }) {
           Shown to the others for this race only. Don&rsquo;t use your real name.
         </span>
       </label>
+
+      <section className="online__section">
+        <h3 className="online__heading">
+          Open rooms
+          <button type="button" className="online__refresh" onClick={() => room.refreshRooms()}>
+            Refresh
+          </button>
+        </h3>
+
+        {room.rooms == null ? (
+          <p className="online__note">Looking…</p>
+        ) : room.rooms.length === 0 ? (
+          <p className="online__note">
+            Nobody is waiting right now. Open a room and send the link to someone.
+          </p>
+        ) : (
+          <ul className="roomlist">
+            {room.rooms.map((r) => (
+              <li key={r.code} className="roomlist__row">
+                <span className="roomlist__code">{r.code}</span>
+                <span className="roomlist__who">
+                  {r.host ? `${r.host}'s room` : 'Open room'}
+                  <span className="roomlist__meta">
+                    {DIFFICULTIES.find((d) => d.id === r.difficultyId)?.label ?? r.difficultyId} ·{' '}
+                    {r.raceMeters} m
+                  </span>
+                </span>
+                <span className="roomlist__count">{r.players} in</span>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={status === 'connecting'}
+                  onClick={() => room.join(r.code, trimmed || 'Racer')}
+                >
+                  Join
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="online__actions">
         <button
@@ -172,7 +221,8 @@ function Lobby({ room, onExit }) {
           ) : (
             <p className="online__note">
               {DIFFICULTIES.find((d) => d.id === config.difficultyId)?.label} ·{' '}
-              {config.raceMeters} m · {config.gridSize} cars · opponent level {config.botLevel}
+              {config.raceMeters} m · {config.gridSize} cars · opponent level {config.botLevel} ·{' '}
+              {TIMES[config.timeOfDay]?.label.toLowerCase() ?? config.timeOfDay}
               <br />
               The host sets these.
             </p>
@@ -198,8 +248,26 @@ function Lobby({ room, onExit }) {
 }
 
 function HostSettings({ config, onChange }) {
+  // Only the field that moved is sent. Spreading the whole config means two
+  // quick edits race each other: the second one carries the first one's
+  // pre-edit values and quietly undoes it. The room merges partial updates.
   return (
     <div className="hostset">
+      <div className="whenrow whenrow--compact" role="radiogroup" aria-label="Time of day">
+        {TIME_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={config.timeOfDay === id}
+            className={`whenopt ${config.timeOfDay === id ? 'whenopt--on' : ''}`}
+            onClick={() => onChange({ timeOfDay: id })}
+          >
+            <span className="whenopt__label">{TIMES[id].label}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="hostset__tiers" role="radiogroup" aria-label="Text difficulty">
         {DIFFICULTIES.map((d) => (
           <button
@@ -209,7 +277,7 @@ function HostSettings({ config, onChange }) {
             aria-checked={d.id === config.difficultyId}
             className={`minitier ${d.id === config.difficultyId ? 'minitier--on' : ''}`}
             style={{ '--accent': d.accent }}
-            onClick={() => onChange({ ...config, difficultyId: d.id })}
+            onClick={() => onChange({ difficultyId: d.id })}
           >
             {d.label}
           </button>
@@ -222,7 +290,7 @@ function HostSettings({ config, onChange }) {
         max={MAX_RACE_M}
         step={RACE_STEP_M}
         value={config.raceMeters}
-        onChange={(v) => onChange({ ...config, raceMeters: v })}
+        onChange={(v) => onChange({ raceMeters: v })}
         readout={`${(config.raceMeters / 1000).toFixed(1)} km`}
         caption={`${describeRace(config.raceMeters)} — roughly ${Math.round(
           config.raceMeters / 5,
@@ -236,7 +304,7 @@ function HostSettings({ config, onChange }) {
         max={GRID_MAX}
         step={1}
         value={config.gridSize}
-        onChange={(v) => onChange({ ...config, gridSize: v })}
+        onChange={(v) => onChange({ gridSize: v })}
         readout={`${config.gridSize} cars`}
         caption="Bots fill whatever the humans have not taken."
         format={(v) => `${v} cars`}
@@ -248,7 +316,7 @@ function HostSettings({ config, onChange }) {
         max={MAX_LEVEL}
         step={1}
         value={config.botLevel}
-        onChange={(v) => onChange({ ...config, botLevel: v })}
+        onChange={(v) => onChange({ botLevel: v })}
         readout={`Level ${config.botLevel}`}
         caption={`${describeLevel(config.botLevel)} — about ${Math.round(
           levelToWpm(config.botLevel),

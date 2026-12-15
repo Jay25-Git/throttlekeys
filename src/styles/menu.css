@@ -262,3 +262,92 @@
   gap: 0.75rem;
   justify-content: center;
 }
+
+/* The chosen car, and the way through to the garage. */
+.carpick {
+  font: inherit;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.75rem 0.9rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.carpick:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.carpick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.carpick__dot {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: var(--swatch);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.carpick__name {
+  font-weight: 600;
+}
+
+.carpick__go {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Day or night. */
+.whenrow {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+}
+
+.whenopt {
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 0.75rem 0.9rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.whenopt--on {
+  border-color: var(--accent);
+}
+
+.whenopt__hint {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.whenopt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Four of them in a room lobby, where space is tighter. */
+.whenrow--compact {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 560px) {
+  .whenrow,
+  .whenrow--compact {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

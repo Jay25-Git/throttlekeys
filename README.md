@@ -118,6 +118,77 @@ the length of the race and forgotten.
 
 Point the game at a different room server with `VITE_ROOMS_URL`.
 
+## The world
+
+**The city is four buildings, repeated.** `src/three/buildings.js` builds one
+short, medium, tall and skyscraper; `skyline.js` flattens each into one
+geometry per material and draws them as instanced meshes. Repeating is not a
+shortcut, it is the only way to afford them: cloning a dozen-mesh group a
+hundred and fifty times is north of a thousand draw calls. Small and medium
+blocks are weighted far above the towers, because a street of skyscrapers
+reads as a wall.
+
+**Trees fill the verge** (`foliage.js`), from the barrier out to about seventy
+metres, drawn the same way.
+
+**The ground is flat paving** — one of five patterns in `paving.js`, picked at
+random when the race is built. It replaced a noise-displaced grass field that
+looked good and cost fifteen thousand vertices rebuilt every race. The apron
+is swept in two halves, one either side of the road, because running it
+underneath the tarmac two centimetres down made the two surfaces flicker
+against each other at distance.
+
+**Four times of day** — morning, midday, evening, night — chosen in the menu
+or by the host in a room. Each is a whole look in `env.js`: sky gradient, fog
+colour and distance, all four lights, the exposure, whether the sun disc is in
+the sky and whether the city has its windows on. Changing only some of those
+reads as a bug rather than as a time of day.
+
+Morning is fogged in at 200m; **midday is the look the game shipped with** —
+a deep blue dome with the sun low and warm down the road, which a literally
+white midday washed out; evening is a red sky
+over a city that keeps its own colours (a more saturated haze washed every
+building the same orange and the frame lost its depth); night collapses the
+dome to one deep blue so lit windows are the brightest thing in frame.
+
+Fog distance has a hard ceiling: it must stay under the camera's 520m far
+plane, or scenery pops in at the edge of the frustum instead of fading out of
+the haze.
+
+The garage is lit by midday's sky whatever time the player last raced at: a
+red evening sky turns every car orange, which is no use when you are choosing
+a colour. The camera there orbits horizontally and vertically, clamped just
+above the floor so it can look over the roof but never from underneath.
+
+**The menus sit on a circuit wall** (`Backdrop.jsx`). One tile is lit at a
+time - the one under the cursor - and the tile you leave fades down over
+200ms, so the pointer pulls a short trail behind it and the rest of the wall
+stays dark. Lighting is immediate and only the fade eases: a tile that eased
+in would always be a frame behind the pointer.
+
+Only one element changes per tile crossed and the fade is a CSS transition,
+so nothing runs while the mouse is still.
+
+The pointer is tracked on the window rather than with `:hover`. The menu
+column sits over the middle of the screen and a tile cannot be hovered through
+it, so hover would light the margins only.
+
+### Three things measured, not guessed
+
+Scenery is where the frame budget goes, and every number below is from this
+machine's Intel integrated graphics at 1280×720.
+
+| Change | Before | After |
+| --- | --- | --- |
+| Chunking scenery for frustum culling | 27fps | **45fps** |
+| Merging prototype meshes by material | 45fps, 814 calls | **60fps, 569 calls** |
+| Individual grass blades on the verge | 60fps | 36fps — **removed** |
+
+The first is the one worth remembering: the camera's far plane was 2400m while
+fog hid everything past 460m, so two kilometres of city sat inside the frustum
+being drawn and then fogged to invisible. Chunking the scenery does nothing
+until the far plane comes in to meet the fog.
+
 ## Cameras
 
 | Key | What it does |
@@ -147,29 +218,60 @@ only by the sky, so each facade keeps its colour and no near rooftop flares whit
 under the key light. Streetlights reach over the carriageway on proper arms, and
 flocks of birds cross overhead now and then.
 
-## The car
+## The cars
 
-`src/three/buildCar.js` builds a Lamborghini-styled wedge from geometry rather
-than a downloaded model, and the bodywork is **lofted** (`src/three/loft.js`)
-rather than extruded: a dozen cross-sections run nose to tail, each a smooth
-superellipse whose width, height and squareness vary along the car, skinned into
-a surface that curves in both directions. Fender crowns rise over each axle with
-a pinched waist between, so the wheels sit in the bodywork instead of poking
-through a smooth pod.
+Five of them, in `public/models/cars/` as meshopt-compressed glTF: **Veneno,
+M4, Chiron, Challenger, Jesko**. `src/three/carKit.js` loads them; the garage
+(`#/garage`) puts one on a turntable where you can drag to turn it, scroll or
+tap +/- to zoom, and paint it from eleven colours. Whatever you pick is the
+car you drive, in the colour you picked — the paint is the player's accent
+everywhere, on the car, the leaderboard dot and the standings.
 
-The tyres are turned on a lathe — flat tread rolling into rounded shoulders and
-down the sidewall — and the rear wing is a real extruded aerofoil on visible
-uprights. Add Y-signature headlights, a hexagonal tail bar, side intakes, a
-curved diffuser with strakes, quad pipes with chromed lips, and five twin-spoke
-alloys with discs and curved callipers.
+Repainting does not reload the model: only the paint material is touched, and
+the choice follows you when you switch cars, with the **Factory** swatch
+always showing that particular car's own colour.
 
-**It is cheap to draw.** Every car shares one geometry set, built once per
-session, with the parts merged per material — so a car is five meshes (shell
-plus four wheels) rather than sixty, and eleven of them cost ~55 objects instead
-of ~660.
+> **Licence.** These are fan-made models of real cars. ThrottleKeys serves
+> AdSense, so a build that ships them must not also serve ads unless the
+> models are licensed for it.
 
-Wheels spin with ground speed, the body squats under power and dives when you
-lift, and the tail lights flare when you come off the throttle.
+**Materials are rebuilt from the role, not the file.** Each material is named
+`role|rrggbb` — paint, glass, chrome, rim, rubber, carbon, interior,
+headlight, taillight — and `makeMaterial()` turns the role into a real
+material. Exporters write a placeholder base colour where a material had none,
+so those values are ignored in favour of the role's own.
+
+### The frame rate is a material problem, not a triangle problem
+
+The four detailed cars are 220k–340k triangles each, against the Veneno's
+12k, so the obvious worry is geometry. It isn't. Measured on Intel integrated
+graphics at 1280×720:
+
+| Grid | Triangles | Result |
+| --- | --- | --- |
+| 11 detailed cars, everything casting shadows | ~2.5M | 42fps, 237ms p95 |
+| Budgeted grid, everything casting shadows | 662k | 8fps |
+| Budgeted grid, **player casts, bots don't** | 746k | **60fps, 20ms worst** |
+
+The middle row is the point: *fewer* triangles ran *slower*. The cost is
+re-rendering every mesh into the shadow map each frame, not drawing it once.
+So the player's car casts a real shadow and the rest of the field keeps the
+blurred contact shadow underneath it, which is what reads as weight anyway.
+
+Two more consequences of measuring rather than guessing:
+
+- **Two material profiles.** `MeshPhysicalMaterial` with clearcoat on eleven
+  cars cost 5fps at 137k triangles — barely more geometry than the car this
+  game shipped with. The track gets `MeshStandardMaterial` and no clearcoat;
+  the garage, which draws exactly one car, gets clearcoat and real
+  transmission glass.
+- **A triangle budget.** `GRID_TRIANGLE_BUDGET` fills the grid under 700k:
+  the player always gets the car they chose, and bots take a varied car only
+  while there is room, falling back to the featherweight Veneno. A grid now
+  builds in about three seconds instead of fourteen.
+
+Only the Veneno keeps its wheels as separate objects, so it is the only car
+whose wheels turn; the rest have them welded into the body.
 
 ## Results
 

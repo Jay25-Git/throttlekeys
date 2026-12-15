@@ -29,6 +29,15 @@ export default function Results({
         </p>
       </header>
 
+      <div className="results__actions">
+        <button className="btn btn--play" onClick={onReplay}>
+          {replayLabel}
+        </button>
+        <button className="btn btn--ghost" onClick={onMenu}>
+          {menuLabel}
+        </button>
+      </div>
+
       <section className="statgrid">
         <Stat value={stats.netWpm} label="net wpm" hero />
         <Stat value={`${stats.accuracy}%`} label="accuracy" />
@@ -78,14 +87,6 @@ export default function Results({
         errorCount={stats.errorCount}
       />
 
-      <div className="results__actions">
-        <button className="btn btn--play" onClick={onReplay}>
-          {replayLabel}
-        </button>
-        <button className="btn btn--ghost" onClick={onMenu}>
-          {menuLabel}
-        </button>
-      </div>
     </div>
   )
 }

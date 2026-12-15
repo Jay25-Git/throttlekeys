@@ -21,7 +21,24 @@ check('links to www.nokto.in', (await p.locator('.site-footer__made a').getAttri
 check('nokto link opens safely', (await p.locator('.site-footer__made a').getAttribute('rel'))?.includes('noopener'))
 const mailto = await p.locator('.site-footer__links a[href^="mailto:"]').getAttribute('href')
 check('contact us mailto', mailto === 'mailto:throttlekeysgame@gmail.com', mailto)
-check('three footer links', (await p.locator('.site-footer__links a').count()) === 3)
+check('four footer links', (await p.locator('.site-footer__links a').count()) === 4)
+
+// Credits names the one model whose origin is documented, and is honest
+// about the ones that are not.
+await p.locator('.site-footer__links a', { hasText: 'Credits' }).click()
+await p.waitForSelector('.legal__title')
+const credits = await p.locator('.legal').innerText()
+check('credits page loads', (await p.locator('.legal__title').innerText()) === 'Credits')
+check('credits name the Veneno author', credits.includes('drummyfish'))
+check('credits link Blend Swap', (await p.locator('.legal a[href*="blendswap"]').count()) > 0)
+check('credits point unattributed models at their source', credits.includes('reference taken from Blend Swap'))
+const suggest = await p.locator('.shell__tools a', { hasText: 'Suggest improvements' })
+check('suggest improvements is offered', (await suggest.count()) === 1)
+const suggestHref = await suggest.getAttribute('href')
+// The address is percent-encoded in the query string, so decode before looking.
+check('it composes to the game address', decodeURIComponent(suggestHref).includes('throttlekeysgame@gmail.com'), suggestHref)
+check('and opens in a new tab', (await suggest.getAttribute('target')) === '_blank')
+await p.goto('http://localhost:5173/', { waitUntil: 'networkidle' })
 await p.screenshot({ path: 'shots/legal-menu.png', fullPage: true })
 
 console.log('\n== Privacy policy ==')

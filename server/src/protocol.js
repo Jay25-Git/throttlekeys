@@ -65,6 +65,7 @@ export const RACE_TIMEOUT_MS = 12 * 60 * 1000
 export const MAX_MESSAGE_BYTES = 512
 
 export const DEFAULT_CONFIG = {
+  timeOfDay: 'evening',
   difficultyId: 'medium',
   raceMeters: 1200,
   botLevel: 30,

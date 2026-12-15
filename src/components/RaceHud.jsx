@@ -15,6 +15,7 @@ export default function RaceHud({ hud, cameraMode, mirror }) {
           <Pill label="wpm" value={hud.wpm} />
           <Pill label="accuracy" value={`${hud.accuracy}%`} />
           <Pill label="time" value={formatTime(hud.elapsedMs)} />
+          {hud.fps > 0 && <Pill label="fps" value={hud.fps} />}
         </div>
       </div>
 

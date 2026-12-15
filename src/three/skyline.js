@@ -1,125 +1,158 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { BUILDING_TYPES, createBuilding } from './buildings.js'
+import { instanceInChunks } from './instancing.js'
 
 // Layer the skyline sits on. Only the hemisphere light reaches this layer, so
-// each block keeps its own colour and lit windows without the key light
-// flaring the top of every near tower into a white slab. Ambient light alone
-// is dim, so the tint is reinforced with a matching emissive wash.
+// the city keeps its own colour and lit windows without the key light flaring
+// the top of every near tower into a white slab.
 export const SCENERY_LAYER = 1
 
-// A city built from a handful of block types rather than one repeated box:
-// slim towers, mid-rise slabs, wide low blocks and the odd spire, each given
-// its own height, footprint, rotation and tint.
+// The city is four buildings - short, medium, tall, skyscraper - built once
+// and then repeated down both sides of the road.
+//
+// Repeating them is not a shortcut, it is the only way to afford them. Each
+// is a detailed group of a dozen or so meshes, and the road needs well over a
+// hundred buildings; cloning would be north of a thousand draw calls, which is
+// what cost this game its frame rate once already. So each prototype is
+// flattened into one InstancedMesh per material, and the whole city costs
+// roughly as many draw calls as one building does.
+//
+// Sharing the materials has a second payoff: `setNight` on a prototype reaches
+// every copy of it at once, because they are all drawing with the same
+// material objects.
 
-const PALETTE = [
-  '#2f3c62', // deep blue
-  '#412f58', // purple
-  '#4f3b2c', // warm brown
-  '#23454f', // teal
-  '#4e2f3b', // maroon
-  '#2b4c3b', // green
-  '#574525', // ochre
-  '#343c52', // slate
-  '#472f4e', // violet
-  '#28464f', // petrol
-  '#5a3a2a', // terracotta
-  '#2c3550', // indigo
+// How often each type turns up, and how far back it stands. Tall things go to
+// the back rank so the near row does not wall the track in.
+// Weighted towards the small and medium blocks: a street of skyscrapers reads
+// as a wall, and the tall ones only register as tall when there is something
+// ordinary next to them.
+const MIX = [
+  { type: 'short', weight: 7, ranks: [0, 1] },
+  { type: 'medium', weight: 6, ranks: [0, 1] },
+  { type: 'tall', weight: 2, ranks: [1] },
+  { type: 'skyscraper', weight: 1, ranks: [1] },
 ]
 
-const TYPES = [
-  { name: 'tower', size: [11, 58, 11], weight: 3, lit: 0.42 },
-  { name: 'slab', size: [20, 34, 16], weight: 4, lit: 0.3 },
-  { name: 'block', size: [27, 19, 21], weight: 3, lit: 0.24 },
-  { name: 'spire', size: [8, 86, 8], weight: 1, lit: 0.5 },
+// Near rank and far rank: [distance from the centreline, how much it scatters]
+const RANKS = [
+  [95, 24],
+  [172, 58],
 ]
 
 const rand = (min, max) => min + Math.random() * (max - min)
 
-// Scattered lit windows. Density varies per block type so the towers read as
-// busier than the low blocks.
-function windowTexture(density) {
-  const c = document.createElement('canvas')
-  c.width = 64
-  c.height = 128
-  const g = c.getContext('2d')
-  g.fillStyle = '#000000'
-  g.fillRect(0, 0, 64, 128)
-  for (let row = 2; row < 31; row++) {
-    for (let col = 1; col < 8; col++) {
-      if (Math.random() > density) continue
-      const warm = Math.random()
-      const colour = warm > 0.82 ? '190,214,255' : '255,206,140'
-      g.fillStyle = `rgba(${colour},${0.3 + Math.random() * 0.6})`
-      g.fillRect(col * 8, row * 4, 4, 2)
+// Bake a prototype down to (geometry in its own space, material) pairs, then
+// merge everything sharing a material into one geometry.
+//
+// Merging is what makes the draw-call count bearable: a building is a dozen
+// or more little meshes - roof, plant, bands, aerials - but only a handful of
+// distinct materials, and each surviving pair becomes one instanced mesh.
+function flatten(proto) {
+  proto.updateMatrixWorld(true)
+  const byMaterial = new Map()
+  proto.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld)
+    if (!byMaterial.has(o.material)) byMaterial.set(o.material, [])
+    byMaterial.get(o.material).push(geo)
+  })
+
+  const parts = []
+  for (const [material, list] of byMaterial) {
+    if (list.length === 1) {
+      parts.push({ geometry: list[0], material })
+      continue
+    }
+    // Attributes have to line up to merge; if they do not, keep them apart
+    // rather than losing the mesh.
+    const merged = mergeGeometries(
+      list.map((g) => g.toNonIndexed()),
+      false,
+    )
+    if (merged) {
+      list.forEach((g) => g.dispose())
+      parts.push({ geometry: merged, material })
+    } else {
+      for (const geometry of list) parts.push({ geometry, material })
     }
   }
-  const tex = new THREE.CanvasTexture(c)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
+  return parts
+}
+
+// Built once for the whole session. The facades are drawn onto canvases at
+// construction, which is the expensive part of a race loading - and the city
+// is identical every time, so paying for it twice is pure waste.
+let cached = null
+
+function city() {
+  if (!cached) {
+    // A fixed seed each: the city should look the same every race rather than
+    // reshuffling itself behind you.
+    const prototypes = BUILDING_TYPES.map((type, i) => ({
+      type,
+      object: createBuilding(type, { seed: 11 + i * 17 }),
+    }))
+    cached = {
+      prototypes,
+      parts: new Map(prototypes.map((p) => [p.type, flatten(p.object)])),
+    }
+  }
+  return cached
 }
 
 export function buildSkyline({ from, to, track }) {
   const group = new THREE.Group()
-  const bag = TYPES.flatMap((t) => Array(t.weight).fill(t))
-  const slots = new Map(TYPES.map((t) => [t.name, []]))
+  const { prototypes, parts } = city()
+  const placements = new Map(BUILDING_TYPES.map((t) => [t, []]))
 
-  // Two ranks per side: a near row and a taller, sparser far row.
-  for (let z = from; z < to; z += rand(34, 58)) {
+  const bag = MIX.flatMap((m) => Array(m.weight).fill(m))
+
+  // Close spacing and a small skip chance: gaps in a city read as missing
+  // buildings rather than as open ground.
+  for (let z = from; z < to; z += rand(22, 34)) {
     for (const side of [-1, 1]) {
-      // Kept well back: any closer and a tower's lit flank fills a corner of
-      // the frame and blows out under the key light.
-      for (const [dist, spread] of [
-        [92, 22],
-        [165, 55],
-      ]) {
-        if (Math.random() < 0.22) continue
-        const type = bag[Math.floor(Math.random() * bag.length)]
-        const at = track.placeAt(z + rand(-14, 14), side * (dist + rand(-spread, spread)))
-        slots.get(type.name).push({
+      for (let rank = 0; rank < RANKS.length; rank++) {
+        if (Math.random() < 0.08) continue
+        // Pick a type that belongs in this rank.
+        const choices = bag.filter((m) => m.ranks.includes(rank))
+        const pick = choices[Math.floor(Math.random() * choices.length)]
+        if (!pick) continue
+
+        const [dist, spread] = RANKS[rank]
+        const at = track.placeAt(z + rand(-16, 16), side * (dist + rand(-spread, spread)))
+        placements.get(pick.type).push({
+          along: z,
           x: at.x,
           z: at.z,
-          heading: at.heading,
-          scale: new THREE.Vector3(rand(0.7, 1.3), rand(0.55, 1.5), rand(0.7, 1.3)),
-          rotY: rand(-0.35, 0.35),
-          colour: new THREE.Color(PALETTE[Math.floor(Math.random() * PALETTE.length)]),
+          // Uniform only: squashing a building sideways stretches its windows
+          // into something no building has ever had.
+          scale: rand(0.82, 1.3),
+          rotY: at.heading + rand(-0.4, 0.4),
         })
       }
     }
   }
 
-  for (const type of TYPES) {
-    const list = slots.get(type.name)
+  for (const { type } of prototypes) {
+    const list = placements.get(type)
     if (!list.length) continue
+    for (const mesh of instanceInChunks(parts.get(type), list, SCENERY_LAYER)) {
+      group.add(mesh)
+    }
+  }
 
-    const [w, h, d] = type.size
-    const mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshStandardMaterial({
-        roughness: 0.92,
-        metalness: 0.05,
-        emissive: 0xffffff,
-        emissiveIntensity: 0.95,
-        emissiveMap: windowTexture(type.lit),
-        // Lifts the painted facade out of the dark without washing out the
-        // window texture, which rides on the emissive channel.
-        vertexColors: false,
-      }),
-      list.length,
-    )
-
-    const m = new THREE.Matrix4()
-    const q = new THREE.Quaternion()
-    const pos = new THREE.Vector3()
-    list.forEach((slot, i) => {
-      pos.set(slot.x, (h * slot.scale.y) / 2, slot.z)
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), slot.heading + slot.rotY)
-      m.compose(pos, q, slot.scale)
-      mesh.setMatrixAt(i, m)
-      mesh.setColorAt(i, slot.colour)
-    })
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-    mesh.layers.set(SCENERY_LAYER)
-    group.add(mesh)
+  // The prototypes themselves are never added to the scene; they are kept
+  // only as handles on the shared materials.
+  group.userData = {
+    buildings: prototypes.map((p) => p.object),
+    setNight(k) {
+      for (const p of prototypes) p.object.userData.setNight(k)
+    },
+    update(t) {
+      for (const p of prototypes) p.object.userData.update?.(t)
+    },
+    count: [...placements.values()].reduce((n, l) => n + l.length, 0),
   }
 
   return group
