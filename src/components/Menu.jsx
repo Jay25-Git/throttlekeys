@@ -18,6 +18,7 @@ import { CARS, paintHex } from '../three/carKit.js'
 import { TIMES, TIME_IDS } from '../three/env.js'
 import MusicPicker from './MusicPicker.jsx'
 import GraphicsPicker from './GraphicsPicker.jsx'
+import PlayButton from './PlayButton.jsx'
 import '../styles/menu.css'
 
 export default function Menu({
@@ -35,6 +36,8 @@ export default function Menu({
   onMusicRotate,
   quality,
   onQuality,
+  customSettings,
+  onCustomSettings,
   fov,
   onFov,
   onGarage,
@@ -83,9 +86,7 @@ export default function Menu({
       </p>
 
       <div className="menu__play">
-        <button type="button" className="btn btn--play" onClick={play}>
-          Play
-        </button>
+        <PlayButton label="Play" onPlay={play} />
         <button type="button" className="btn" onClick={onOnline}>
           Race other people
         </button>
@@ -233,7 +234,14 @@ export default function Menu({
           Yours, not the race&rsquo;s. You can change both of these mid-race
           from the pause menu.
         </p>
-        <GraphicsPicker quality={quality} fov={fov} onQuality={onQuality} onFov={onFov} />
+        <GraphicsPicker
+          quality={quality}
+          onQuality={onQuality}
+          customSettings={customSettings}
+          onCustomSettings={onCustomSettings}
+          fov={fov}
+          onFov={onFov}
+        />
       </section>
     </div>
   )

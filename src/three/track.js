@@ -13,7 +13,109 @@
 const LEAD_IN = 140
 const LEAD_OUT = 110
 
-export function createTrack({ raceDistance, bend = 1 }) {
+// --- Ramps -------------------------------------------------------------
+//
+// Only on a straight: a ramp dropped onto a bend launches a car sideways off
+// the road, not down it. Kept off the first stretch - a bot still warming up
+// from the line has no business meeting one, and neither does a player who
+// has not typed a word yet - and off the last 300m, so the ramp is part of
+// the race rather than the reason it was decided.
+const RAMP_START_BUFFER = 220
+const RAMP_FINISH_BUFFER = 300
+export const RAMP_RUN = 16 // metres of rising ramp
+const RAMP_SPACING_MIN = 260 // no two ramps closer than this, start to start
+const RAMP_SAMPLE_STEP = 10
+// |dx/dz| below this reads as straight enough to build on - over the 16m of
+// a ramp, even this drifts under two metres sideways, which the ramp's own
+// mesh follows anyway. Tighter than this and most races under 1500m found
+// nowhere straight enough for even one.
+const RAMP_STRAIGHT_SLOPE = 0.1
+
+// Walks the whole course once, while it is being laid, looking for straight
+// enough stretches with room to spare on both sides of them.
+function findRamps(slopeAt, raceDistance) {
+  const from = RAMP_START_BUFFER
+  const to = raceDistance - RAMP_FINISH_BUFFER
+  const ramps = []
+  if (to - from < RAMP_RUN) return ramps
+
+  let cursor = from
+  while (cursor <= to - RAMP_RUN) {
+    let straight = true
+    for (let s = 0; s <= RAMP_RUN; s += RAMP_RUN / 2) {
+      if (Math.abs(slopeAt(cursor + s)) > RAMP_STRAIGHT_SLOPE) {
+        straight = false
+        break
+      }
+    }
+    if (straight) {
+      ramps.push({ start: cursor, end: cursor + RAMP_RUN })
+      cursor += RAMP_SPACING_MIN
+    } else {
+      cursor += RAMP_SAMPLE_STEP
+    }
+  }
+  return ramps
+}
+
+// The ramp a car standing at `z` is on, if any. Used both to decide whether
+// it has the speed to clear it and, every frame after that, to find it
+// again while it is still airborne.
+export function rampAt(ramps, z) {
+  return ramps?.find((r) => z >= r.start && z < r.end) ?? null
+}
+
+// How tall the ramp's own climbing surface is at `z` - zero off a ramp,
+// rising in a straight line across one. Shared by the car (so driving over
+// one at a sane height does not mean clipping through it) and its mesh (so
+// the two always agree on the same shape).
+export const RAMP_PEAK_HEIGHT = 1.7
+
+export function rampSurfaceHeight(ramps, z) {
+  const ramp = rampAt(ramps, z)
+  return ramp ? RAMP_PEAK_HEIGHT * ((z - ramp.start) / (ramp.end - ramp.start)) : 0
+}
+
+// The angle a car leaves a ramp at - the ramp's own slope, since the car was
+// following its surface right up to the edge.
+export const RAMP_LAUNCH_ANGLE = Math.atan2(RAMP_PEAK_HEIGHT, RAMP_RUN)
+
+// Real projectile motion from here down - launched at the ramp's own slope,
+// falling under gravity, until it is back down at the height it left the
+// ramp's base at. Exaggerated gravity rather than 9.8: a car is not a shell
+// casing, and the point is a jump that reads as one at race speeds, not a
+// slow-motion float. Everything else - how high, how long, how far, how it
+// is pitched at every instant - falls out of that one number and the speed
+// that cleared the ramp, which is the whole of what "use physics" means
+// here: nothing about the arc is authored, only discovered.
+const RAMP_GRAVITY = 22
+
+// Solved once, at the instant a ramp is cleared: the vertical and
+// along-track components of leaving at this speed and this angle, and how
+// long until height returns to zero - the positive root of
+// 0 = peak + vy0*t - 0.5*g*t^2.
+export function rampLaunch(speed) {
+  const vy0 = speed * Math.sin(RAMP_LAUNCH_ANGLE)
+  const vx0 = speed * Math.cos(RAMP_LAUNCH_ANGLE)
+  const duration = (vy0 + Math.sqrt(vy0 * vy0 + 2 * RAMP_GRAVITY * RAMP_PEAK_HEIGHT)) / RAMP_GRAVITY
+  return { vy0, vx0, duration }
+}
+
+// Height and pitch at `elapsed` seconds into a jump launched as `launch`
+// above. Pitch is the actual velocity vector's angle, nose up leaving the
+// ramp and nose down into the landing by however much further it fell than
+// it rose - steeper than the launch angle, because it did.
+export function jumpPose(elapsed, launch) {
+  const height = Math.max(
+    0,
+    RAMP_PEAK_HEIGHT + launch.vy0 * elapsed - 0.5 * RAMP_GRAVITY * elapsed * elapsed,
+  )
+  const vy = launch.vy0 - RAMP_GRAVITY * elapsed
+  const pitch = Math.atan2(vy, Math.max(launch.vx0, 1))
+  return { height, pitch }
+}
+
+export function createTrack({ raceDistance, bend = 1, ramps = true }) {
   // Longer races get more corners, not bigger ones.
   const spanTurns = Math.max(2, Math.round(raceDistance / 420))
   const waves = []
@@ -76,7 +178,7 @@ export function createTrack({ raceDistance, bend = 1 }) {
     }
   }
 
-  return { offsetAt, slopeAt, placeAt, raceDistance }
+  return { offsetAt, slopeAt, placeAt, raceDistance, ramps: ramps ? findRamps(slopeAt, raceDistance) : [] }
 }
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v))

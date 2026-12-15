@@ -6,12 +6,18 @@ import Online from './components/Online.jsx'
 import Garage from './components/Garage.jsx'
 import Backdrop from './components/Backdrop.jsx'
 import { DEFAULT_CAR, isCarId } from './three/carKit.js'
-import { DEFAULT_TIME } from './three/env.js'
+import { DEFAULT_TIME, timeOrDefault } from './three/env.js'
 import { useMusic } from './audio/useMusic.js'
 import { useEngineSound } from './audio/useEngineSound.js'
-import { DEFAULT_PLAYLIST, DEFAULT_ROTATE_SECONDS } from './data/music.js'
-import { DEFAULT_FOV, DEFAULT_QUALITY } from './data/graphics.js'
-import { DEFAULT_MODE, getMode } from './data/modes.js'
+import { DEFAULT_PLAYLIST, DEFAULT_ROTATE_SECONDS, isTrackId } from './data/music.js'
+import {
+  DEFAULT_CUSTOM_SETTINGS,
+  DEFAULT_FOV,
+  cleanFov,
+  qualityOrDefault,
+} from './data/graphics.js'
+import { getMode, modeOrDefault } from './data/modes.js'
+import { loadPrefs, savePrefs } from './prefs.js'
 import ModeTabs from './components/ModeTabs.jsx'
 import ClickPad from './components/ClickPad.jsx'
 import Countdown from './components/Countdown.jsx'
@@ -34,31 +40,88 @@ const ON_TRACK = ['loading', 'ready', 'countdown', 'racing']
 
 export default function App() {
   const race = useRaceEngine()
-  const { phase, reset, pause, resume } = race
+  const { phase, reset, pause, resume, setReversing } = race
   const onTrack = ON_TRACK.includes(phase)
   const fullscreen = useFullscreen()
 
+  // Ctrl+Shift, held: reverse, to get a run-up at a ramp that was too slow
+  // to climb. A global listener rather than something wired through the
+  // typing input, because it has to work in the click test too, and
+  // because letting go of a modifier key while the window has lost focus
+  // should not leave the car stuck in reverse forever.
+  useEffect(() => {
+    if (phase !== 'racing') return
+    const chord = (e) => e.ctrlKey && e.shiftKey
+    const onKeyDown = (e) => {
+      if (chord(e)) setReversing(true)
+    }
+    const onKeyUp = (e) => {
+      if (!chord(e)) setReversing(false)
+    }
+    const onBlur = () => setReversing(false)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+      setReversing(false)
+    }
+  }, [phase, setReversing])
+
+  // Read once, at mount: everything below is remembered from your last visit
+  // on this machine (see prefs.js), one state hook per preference so each
+  // still acts exactly like it always has.
+  const [initialPrefs] = useState(loadPrefs)
+
   // Type test or click test. The race underneath is the same; this decides
   // what the throttle is.
-  const [mode, setMode] = useState(DEFAULT_MODE)
+  const [mode, setMode] = useState(modeOrDefault(initialPrefs.mode))
   const [cameraMode, setCameraMode] = useState('chase')
-  // The car the player drives. Held here rather than persisted: the game
-  // still stores nothing between visits.
-  const [carId, setCarId] = useState(DEFAULT_CAR)
-  const [carPaint, setCarPaint] = useState('factory')
-  const [timeOfDay, setTimeOfDay] = useState(DEFAULT_TIME)
-  const [music, setMusic] = useState(DEFAULT_PLAYLIST)
-  const [musicRotate, setMusicRotate] = useState(DEFAULT_ROTATE_SECONDS)
+  // The car the player drives.
+  const [carId, setCarId] = useState(isCarId(initialPrefs.carId) ? initialPrefs.carId : DEFAULT_CAR)
+  const [carPaint, setCarPaint] = useState(initialPrefs.carPaint ?? 'factory')
+  const [timeOfDay, setTimeOfDay] = useState(timeOrDefault(initialPrefs.timeOfDay ?? DEFAULT_TIME))
+  const [music, setMusic] = useState(
+    Array.isArray(initialPrefs.music) ? initialPrefs.music.filter(isTrackId) : DEFAULT_PLAYLIST,
+  )
+  const [musicRotate, setMusicRotate] = useState(
+    Number.isFinite(initialPrefs.musicRotate) ? initialPrefs.musicRotate : DEFAULT_ROTATE_SECONDS,
+  )
   // How much to draw, and how wide. These describe the machine rather than
   // the race, so they stay here even in a room: the host picks the weather,
   // you pick what your own graphics card has to do about it.
-  const [quality, setQuality] = useState(DEFAULT_QUALITY)
-  const [fov, setFov] = useState(DEFAULT_FOV)
+  const [quality, setQuality] = useState(qualityOrDefault(initialPrefs.quality))
+  // Custom's own dials, kept alongside the tier itself for the same reason:
+  // yours alone.
+  const [customSettings, setCustomSettings] = useState(
+    initialPrefs.customSettings ?? DEFAULT_CUSTOM_SETTINGS,
+  )
+  const [fov, setFov] = useState(cleanFov(initialPrefs.fov ?? DEFAULT_FOV))
   const soundtrack = useMusic()
   const engine = useEngineSound()
-  const [mirror, setMirror] = useState(false)
+  const [mirror, setMirror] = useState(!!initialPrefs.mirror)
   const route = useHashRoute()
   const [consent, setConsent] = useState(readConsent)
+
+  // Written back on every change. Not a cookie - see prefs.js - and nothing
+  // the race itself reads: a room's config comes from the host, same as
+  // today, this only decides what you see the next time you open the game.
+  useEffect(() => {
+    savePrefs({
+      mode,
+      carId,
+      carPaint,
+      timeOfDay,
+      music,
+      musicRotate,
+      quality,
+      customSettings,
+      fov,
+      mirror,
+    })
+  }, [mode, carId, carPaint, timeOfDay, music, musicRotate, quality, customSettings, fov, mirror])
 
   // The socket lives here rather than in the lobby screen, which unmounts the
   // moment the race starts.
@@ -181,6 +244,7 @@ export default function App() {
             mirror={mirror}
             timeOfDay={race.config?.timeOfDay ?? timeOfDay}
             quality={quality}
+            customSettings={customSettings}
             fov={fov}
             onProgress={race.reportProgress}
             onReady={race.onSceneReady}
@@ -214,6 +278,7 @@ export default function App() {
               ) : (
                 <ClickPad
                   onClick={race.onClick}
+                  onReverse={setReversing}
                   clicks={race.clicks}
                   active={phase === 'racing' && !paused}
                   prompt={raceMode.prompt}
@@ -235,6 +300,8 @@ export default function App() {
           {paused && (
             <PauseMenu
               quality={quality}
+              customSettings={customSettings}
+              onCustomSettings={setCustomSettings}
               fov={fov}
               onQuality={setQuality}
               onFov={setFov}
@@ -264,6 +331,7 @@ export default function App() {
         <div className="shell">
           <header className="shell__header">
             <a className="shell__logo" href="#/">
+              <img className="shell__mark" src="/brand/mark.svg" alt="" height="28" />
               Throttle<span>Keys</span>
             </a>
             <div className="shell__tools">
@@ -323,6 +391,8 @@ export default function App() {
                       onMusicRotate={setMusicRotate}
                       quality={quality}
                       onQuality={setQuality}
+                      customSettings={customSettings}
+                      onCustomSettings={setCustomSettings}
                       fov={fov}
                       onFov={setFov}
                       onExit={() => {
@@ -345,6 +415,8 @@ export default function App() {
                       onMusicRotate={setMusicRotate}
                       quality={quality}
                       onQuality={setQuality}
+                      customSettings={customSettings}
+                      onCustomSettings={setCustomSettings}
                       fov={fov}
                       onFov={setFov}
                       onGarage={() => {

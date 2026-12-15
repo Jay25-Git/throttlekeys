@@ -4,7 +4,7 @@ import '../styles/backdrop.css'
 // The grid behind the menus, bent around the cursor.
 //
 // The pointer acts like a mass sitting on the grid: lines near it are pulled
-// inwards and curve, lines far from it stay straight, and a soft red glow
+// inwards and curve, lines far from it stay straight, and a soft orange glow
 // sits in the well. Move away and the grid relaxes back.
 //
 // This is drawn on a canvas rather than built from elements. A grid of divs
@@ -113,22 +113,22 @@ export default function Backdrop() {
 
       if (well.strength > 0.004) {
         const r = reach()
-        // The same lines again in red, through a gradient centred on the
+        // The same lines again in orange, through a gradient centred on the
         // well, so only the bent part of the grid glows.
         const line = ctx.createRadialGradient(well.x, well.y, 0, well.x, well.y, r)
         const a = well.strength
-        line.addColorStop(0, `rgba(224, 49, 59, ${0.95 * a})`)
-        line.addColorStop(0.45, `rgba(224, 49, 59, ${0.4 * a})`)
-        line.addColorStop(1, 'rgba(224, 49, 59, 0)')
+        line.addColorStop(0, `rgba(255, 90, 31, ${0.95 * a})`)
+        line.addColorStop(0.45, `rgba(255, 90, 31, ${0.4 * a})`)
+        line.addColorStop(1, 'rgba(255, 90, 31, 0)')
         ctx.strokeStyle = line
         ctx.lineWidth = 1.6
         strokeLines()
 
         // And the light in the bottom of the well.
         const glow = ctx.createRadialGradient(well.x, well.y, 0, well.x, well.y, r * 0.8)
-        glow.addColorStop(0, `rgba(224, 49, 59, ${0.22 * a})`)
-        glow.addColorStop(0.5, `rgba(224, 49, 59, ${0.07 * a})`)
-        glow.addColorStop(1, 'rgba(224, 49, 59, 0)')
+        glow.addColorStop(0, `rgba(255, 90, 31, ${0.22 * a})`)
+        glow.addColorStop(0.5, `rgba(255, 90, 31, ${0.07 * a})`)
+        glow.addColorStop(1, 'rgba(255, 90, 31, 0)')
         ctx.fillStyle = glow
         ctx.fillRect(0, 0, w, h)
       }

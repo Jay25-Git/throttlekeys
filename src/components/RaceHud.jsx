@@ -9,11 +9,19 @@ export default function RaceHud({ hud, cameraMode, mirror }) {
 
   return (
     <>
+      {hud.lowMomentum && (
+        <p className="lowmomentum" role="alert">
+          LOW MOMENTUM!! Hold <kbd>Ctrl</kbd>+<kbd>Shift</kbd>
+          {hud.mode === 'click' ? ' (or press and hold)' : ''} to reverse and build momentum
+        </p>
+      )}
+
       <div className="hud hud--left">
         <Speedo
           kmh={hud.kmh}
           dial={dial}
           stalled={hud.stalled}
+          reversing={hud.reversing}
           hint={hud.mode === 'click' ? 'Click to accelerate' : 'Type to accelerate'}
         />
         <div className="hud__pills">
@@ -28,6 +36,12 @@ export default function RaceHud({ hud, cameraMode, mirror }) {
           <Pill label="time" value={formatTime(hud.elapsedMs)} />
           {hud.fps > 0 && <Pill label="fps" value={hud.fps} />}
         </div>
+        {hud.nitro && (
+          <div className="nitrotank" role="status" aria-label="Nitro boost active">
+            <NitroIcon />
+            <span>NITRO</span>
+          </div>
+        )}
       </div>
 
       <div className="hud hud--right">
@@ -63,14 +77,14 @@ export default function RaceHud({ hud, cameraMode, mirror }) {
   )
 }
 
-function Speedo({ kmh, dial, stalled, hint }) {
+function Speedo({ kmh, dial, stalled, reversing, hint }) {
   // 2px stroke on a 100-unit arc; the sweep is drawn with a dash offset.
   const R = 42
   const circumference = 2 * Math.PI * R
   const visible = (DIAL_SWEEP / 360) * circumference
 
   return (
-    <div className={`speedo ${stalled ? 'speedo--stalled' : ''}`}>
+    <div className={`speedo ${stalled ? 'speedo--stalled' : ''} ${reversing ? 'speedo--reversing' : ''}`}>
       <svg viewBox="0 0 110 110" className="speedo__svg" aria-hidden="true">
         <g transform="rotate(150 55 55)">
           <circle
@@ -103,4 +117,15 @@ const Pill = ({ label, value }) => (
     <span className="pill__value">{value}</span>
     <span className="pill__label">{label}</span>
   </div>
+)
+
+// A tank, not a flame - the flame is already out the back of the car, and
+// something the HUD can blink in one corner is the thing that actually
+// gets noticed over a shoulder.
+const NitroIcon = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+    <rect x="7" y="2" width="10" height="4" rx="1.4" fill="currentColor" />
+    <rect x="5" y="6" width="14" height="16" rx="3" fill="currentColor" />
+    <path d="M9 10 L15 10 L11.5 15 L14 15 L9.5 20 L10.8 15.2 L8.2 15.2 Z" fill="#0e0e11" />
+  </svg>
 )

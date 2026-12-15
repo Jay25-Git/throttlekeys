@@ -1,0 +1,307 @@
+/* The Play button that becomes a car and boosts off screen. Ported from a
+   saved reference piece - the car, the timings and the easing are its; only
+   the stage size, the travel distance and the colours (the site's own
+   orange, not a second one) were adapted to sit inline in a menu instead of
+   a dedicated fullscreen stage. */
+
+.playbtn-stage {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  /* Sized by the button itself, not by the car - the decorations below are
+     all positioned off this box's own centre regardless of how big it is,
+     the same way they were off the centre of the reference's full-screen
+     stage. Kept the same size as every other button on this screen, "Race
+     other people" included, rather than the reference's own larger one. */
+}
+
+.playbtn {
+  position: relative;
+  border-radius: 10px;
+  border: 1.5px solid #ffb38a;
+  background: linear-gradient(180deg, var(--series-1) 0%, var(--series-1-deep) 100%);
+  box-shadow: 0 8px 22px rgba(255, 90, 31, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  padding: 0.65rem 1.1rem;
+  transition:
+    transform 0.38s cubic-bezier(0.5, 0, 0.3, 1.3),
+    opacity 0.2s 0.22s,
+    border-radius 0.35s,
+    box-shadow 0.2s;
+  z-index: 3;
+}
+
+.playbtn__label {
+  display: inline-block;
+  transition: opacity 0.12s, transform 0.2s;
+}
+
+.playbtn-is-idle .playbtn:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(255, 90, 31, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.playbtn-is-idle .playbtn:active {
+  transform: scale(0.96);
+}
+
+.playbtn:focus-visible {
+  outline: 3px solid #ffd7bf;
+  outline-offset: 4px;
+}
+
+.playbtn-is-morph .playbtn,
+.playbtn-is-boost .playbtn,
+.playbtn-is-gone .playbtn {
+  transform: scale(1.55, 0.55);
+  border-radius: 40px 70px 14px 14px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.playbtn-is-morph .playbtn__label,
+.playbtn-is-boost .playbtn__label,
+.playbtn-is-gone .playbtn__label {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.playbtn-is-return .playbtn {
+  transition: none;
+  animation: playbtn-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.playbtn-car-move {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 260px;
+  height: 80px;
+  margin: -42px 0 0 -130px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.playbtn-car {
+  width: 260px;
+  height: 80px;
+  overflow: visible;
+  opacity: 0;
+  transform: scale(0.6, 0.85);
+  transform-origin: 50% 70%;
+}
+
+.playbtn-is-morph .playbtn-car,
+.playbtn-is-boost .playbtn-car {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.2s 0.15s, transform 0.5s 0.15s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.playbtn-is-gone .playbtn-car {
+  opacity: 0;
+  transition: none;
+}
+
+/* The raw SVG keeps the reference's own plain class names - `wheel`,
+   `spokes`, `flame` - scoped as descendants here rather than renamed, since
+   nothing else on the page can reach inside this one component's markup. */
+.playbtn-car .wheel {
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.playbtn-is-morph .playbtn-car .wheel,
+.playbtn-is-boost .playbtn-car .wheel,
+.playbtn-is-gone .playbtn-car .wheel {
+  transform: scale(1);
+  transition: transform 0.32s 0.38s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+.playbtn-car .spokes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.playbtn-is-boost .playbtn-car .spokes {
+  animation: playbtn-spin 0.12s linear infinite;
+}
+
+.playbtn-car .flame {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: right center;
+}
+
+.playbtn-is-boost .playbtn-car .flame {
+  opacity: 1;
+  animation: playbtn-flicker 0.07s linear infinite alternate;
+}
+
+/* Adapted distance: the reference travels 1050px across its own 1280-wide
+   stage; this one only needs to clear a menu row, so it goes far enough to
+   read as "gone" without demanding the same width to do it in. */
+.playbtn-is-boost .playbtn-car-move {
+  animation: playbtn-boost 1s forwards;
+}
+
+.playbtn-streak {
+  position: absolute;
+  right: 250px;
+  height: 3px;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(255, 179, 138, 0), #ffb38a);
+  opacity: 0;
+}
+
+.playbtn-is-boost .playbtn-streak {
+  animation: playbtn-streak 0.9s 0.18s cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
+}
+
+.playbtn-puffs {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: 0 0 0 -150px;
+}
+
+.playbtn-puff {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #5a504b;
+  opacity: 0;
+}
+
+.playbtn-is-boost .playbtn-puff {
+  animation: playbtn-puff 0.9s ease-out forwards;
+}
+
+/* The road the car is on: a dark strip of asphalt with a crisp white dashed
+   centre line, not just a tinted streak - it should read as a road at a
+   glance, the same lane marking the race itself uses. */
+.playbtn-ground {
+  position: absolute;
+  left: -60px;
+  right: -60px;
+  top: calc(50% + 26px);
+  height: 7px;
+  background: #1b1c21;
+  border-radius: 2px;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.playbtn-ground::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: repeating-linear-gradient(
+    90deg,
+    #e6e6e2 0 14px,
+    transparent 14px 28px
+  );
+}
+
+.playbtn-is-morph .playbtn-ground,
+.playbtn-is-boost .playbtn-ground {
+  opacity: 1;
+}
+
+.playbtn-is-boost .playbtn-ground::after {
+  animation: playbtn-road 0.22s linear infinite;
+}
+
+@keyframes playbtn-boost {
+  0% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-22px) skewX(5deg) scaleX(0.97);
+    animation-timing-function: cubic-bezier(0.7, 0, 0.95, 0.5);
+  }
+  100% {
+    transform: translateX(560px) skewX(-10deg) scaleX(1.08);
+  }
+}
+
+@keyframes playbtn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes playbtn-flicker {
+  from {
+    transform: scaleX(0.7);
+  }
+  to {
+    transform: scaleX(1.3);
+  }
+}
+
+@keyframes playbtn-streak {
+  0% {
+    width: 0;
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    width: 160px;
+    opacity: 0.9;
+  }
+}
+
+@keyframes playbtn-puff {
+  0% {
+    opacity: 0.7;
+    transform: translate(0, 0) scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-70px, -30px) scale(2.2);
+  }
+}
+
+@keyframes playbtn-road {
+  to {
+    background-position: -28px 0;
+  }
+}
+
+@keyframes playbtn-pop {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playbtn-is-boost .playbtn-car-move {
+    animation-duration: 0.6s;
+  }
+  .playbtn-is-boost .playbtn-car .spokes,
+  .playbtn-is-boost .playbtn-car .flame,
+  .playbtn-is-boost .playbtn-ground::after {
+    animation: none;
+  }
+}

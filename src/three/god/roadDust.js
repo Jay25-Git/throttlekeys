@@ -20,7 +20,7 @@ const FROM = 12 // m/s
 const FULL = 55
 
 const GRIT_LIFE = 0.75 // seconds
-const SMOKE_LIFE = 1.5
+const SMOKE_LIFE = 1.1
 
 // Where it leaves the car, on a nose-forward shell 4.74m long.
 const WHEEL = { x: 0.78, y: 0.12, z: -1.9 }
@@ -171,9 +171,12 @@ export class RoadDust {
       slot.heavy = !smoke
       slot.max = smoke ? SMOKE_LIFE : GRIT_LIFE
       slot.life = slot.max
-      slot.size = smoke ? 0.55 + Math.random() * 0.8 : 0.1 + Math.random() * 0.14
-      slot.grow = smoke ? 2.6 : 0.3
-      slot.alpha = (smoke ? 0.28 : 0.45) * (0.45 + strength * 0.55)
+      // Smoke was five metres across by the end of its life, which from
+      // behind read as patches of fog lying on the tarmac rather than as
+      // something a car had just done.
+      slot.size = smoke ? 0.3 + Math.random() * 0.45 : 0.09 + Math.random() * 0.12
+      slot.grow = smoke ? 1.9 : 0.3
+      slot.alpha = (smoke ? 0.17 : 0.4) * (0.45 + strength * 0.55)
       this.mesh.setColorAt(index, smoke ? SMOKE : GRIT)
     }
     if (n > 0 && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true

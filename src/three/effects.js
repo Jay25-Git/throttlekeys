@@ -11,27 +11,33 @@ import * as THREE from 'three'
 
 // --- Air ------------------------------------------------------------------
 
-const STREAKS = 260
+const STREAKS = 150
 // God level gets more air rather than bigger air. Turning the opacity and
 // the length up instead reads as scratches on the lens; the only thing that
 // reads as wind is more of it.
-const STREAKS_DENSE = 460
+const STREAKS_DENSE = 240
 // Nothing shows below the first speed and it is at full strength by the
 // second. Walking pace with the air tearing past would look ridiculous.
 const AIR_FROM = 26 // m/s, about 94 km/h
 const AIR_FULL = 62 // m/s, about 223 km/h
 
+// `slot.z` is camera-space depth, so it is negative in front of the eye.
+// Streaks spawn ahead, travel towards the camera, pass it and are recycled.
+// Getting that sign backwards - as this did - leaves almost every streak
+// behind the camera and the few that are not sitting exactly on the near
+// plane, where the clipper cuts each one into a wedge across the sky.
+//
 // Streaks live in a tube around the camera: never in the middle of the
 // screen, where they would sit on top of the car and the road ahead.
 //
-// The tube is short and the streaks in it are shorter. Length in metres is
-// not what you see - what you see is the angle it subtends, and a five-metre
+// The tube is wide and the streaks in it are short. Length in metres is not
+// what you see - what you see is the angle it subtends, and a five-metre
 // streak three metres from your eye draws as a line clean across the sky.
-// That reads as a scratch on the lens. Dashes of a metre or two, several
-// hundred of them, read as air.
-const INNER = 2.6
-const OUTER = 7.5
-const AHEAD = 22
+// Keeping them out at the edge of frame and down to a metre is what turns a
+// jump to hyperspace back into air going past.
+const INNER = 4.5
+const OUTER = 13
+const AHEAD = 26
 const BEHIND = 2
 
 export class SpeedAir {
@@ -66,6 +72,7 @@ export class SpeedAir {
     scene.add(this.group)
   }
 
+  // `z` is camera-space: negative is in front.
   spawn(z) {
     const angle = Math.random() * Math.PI * 2
     const radius = INNER + Math.random() * (OUTER - INNER)
@@ -76,16 +83,20 @@ export class SpeedAir {
       // and then hidden - the half that shows is the half worth spawning.
       y: Math.sin(angle) * radius * 0.5 + 1.6,
       z,
-      length: 1 + Math.random() * 2.4,
+      length: 0.4 + Math.random() * 1.2,
     }
   }
 
   // `speed` in m/s, `camera` so the tube sits in front of wherever you are
-  // looking without any of this having to know about the track.
-  update(dt, speed, camera) {
+  // looking without any of this having to know about the track. `nitro`
+  // turns the air itself violet for exactly as long as the boost lasts -
+  // the same colour the exhaust runs, so the whole car reads as burning a
+  // different fuel rather than just going faster.
+  update(dt, speed, camera, nitro = false) {
     const strength = THREE.MathUtils.clamp((speed - AIR_FROM) / (AIR_FULL - AIR_FROM), 0, 1)
-    this.material.opacity = strength * (this.dense ? 0.42 : 0.5)
-    const showing = strength > 0.01
+    this.material.opacity = strength * (this.dense ? 0.16 : 0.22) * (nitro ? 1.6 : 1)
+    this.material.color.set(nitro ? 0xb84bff : 0xdfe6f2)
+    const showing = strength > 0.01 || nitro
     if (showing !== this.visible) {
       this.visible = showing
       this.group.visible = showing
@@ -102,8 +113,11 @@ export class SpeedAir {
       const slot = this.slots[i]
       slot.z += travel
       if (slot.z > BEHIND) Object.assign(slot, this.spawn(-AHEAD - Math.random() * 8))
-      this.pos.set(slot.x, slot.y, -slot.z)
-      this.scale.set(1, 1, slot.length * (0.5 + strength * 1.1))
+      this.pos.set(slot.x, slot.y, slot.z)
+      // A streak straddling the near plane is clipped into a hard-edged
+      // wedge. There is nothing to see in the last metre anyway.
+      const scale = slot.z > -1.2 ? 0 : slot.length * (0.5 + strength * 1.1)
+      this.scale.set(1, 1, scale)
       this.matrix.compose(this.pos, this.quat, this.scale)
       this.mesh.setMatrixAt(i, this.matrix)
     }
@@ -159,7 +173,7 @@ export function addExhaust(car, { light = false } = {}) {
       mesh.castShadow = false
       mesh.renderOrder = 2
       car.add(mesh)
-      flames.push({ mesh, length })
+      flames.push({ mesh, length, baseColor: colour })
     }
   }
   if (light) {
@@ -174,33 +188,45 @@ export function addExhaust(car, { light = false } = {}) {
   return flames
 }
 
+// Violet rather than orange, and bigger: nitro is a different fire, not a
+// harder push on the same one, and it has to read as a different fire from
+// a glance at the HUD, not just up close.
+const NITRO_COLORS = [0xb043ff, 0xe3b3ff]
+
 // Called every frame for whichever cars have pipes. `boost` is how hard the
-// car is pulling, which is when a real one spits flame.
-export function updateExhaust(car, { speed, boost }) {
+// car is pulling, which is when a real one spits flame. `nitro` overrides
+// all of it: full, steady, violet, for exactly as long as the boost lasts.
+export function updateExhaust(car, { speed, boost, nitro = false }) {
   const flames = car.userData.flames
   if (!flames) return
   const hot = THREE.MathUtils.clamp((speed - FLAME_FROM) / 40, 0, 1)
   const pulled = THREE.MathUtils.clamp(boost, 0, 1)
-  // Mostly a flicker at the pipe when cruising; a real flare when pulling.
-  const strength = hot * (0.14 + 0.86 * pulled)
+  // Mostly a flicker at the pipe when cruising; a real flare when pulling;
+  // nitro does not wait on either.
+  const strength = nitro ? 1 : hot * (0.14 + 0.86 * pulled)
   // Flames are not steady. Flickering them per frame is the difference
   // between fire and a lamp.
   const flicker = 0.65 + Math.random() * 0.35
-  for (const { mesh } of flames) {
+  flames.forEach(({ mesh, baseColor }, i) => {
     const showing = strength > 0.02
     mesh.visible = showing
-    if (!showing) continue
-    mesh.material.opacity = strength * flicker * 0.8
-    mesh.scale.set(1, 0.5 + strength * flicker * 0.8, 1)
-  }
+    if (!showing) return
+    mesh.material.color.set(nitro ? NITRO_COLORS[i % 2] : baseColor)
+    mesh.material.opacity = strength * flicker * (nitro ? 0.95 : 0.8)
+    // A proper long tail of fire, not just a brighter version of the usual
+    // flare - this is the one place nitro is unmissable in the mirror.
+    const stretch = nitro ? 3.4 : 1
+    mesh.scale.set(nitro ? 1.5 : 1, (0.5 + strength * flicker * 0.8) * stretch, nitro ? 1.5 : 1)
+  })
 
   // The light flashes rather than glows: a bang out of the pipe, not a lamp
   // left on. Squaring the flicker is what makes it bang.
   const lamp = car.userData.exhaustLight
   if (lamp) {
-    lamp.intensity = strength * flicker * flicker * 9
+    lamp.intensity = strength * flicker * flicker * 9 * (nitro ? 1.4 : 1)
+    if (nitro) lamp.color.set(NITRO_COLORS[0])
     // Hotter flares run whiter, the way a real one does.
-    lamp.color.setHSL(0.07 - pulled * 0.025, 1 - pulled * 0.35, 0.5 + pulled * 0.12)
+    else lamp.color.setHSL(0.07 - pulled * 0.025, 1 - pulled * 0.35, 0.5 + pulled * 0.12)
   }
 }
 

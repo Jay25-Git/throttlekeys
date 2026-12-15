@@ -21,10 +21,12 @@ import { SPECIES, TwentyTrees } from './twentyTrees.js'
 // start; this is most of the loading time God level adds.
 const GROWN = 20
 
-// How far apart they stand along the road, per side, and how far out.
-const SPACING = 44
-const FROM_EDGE = 9
-const TO_EDGE = 26
+// How far apart they stand along the road, per side, and how far out. God
+// level plants nothing else - the low-poly kit the other settings use is not
+// drawn at all - so this is the whole verge.
+const SPACING = 33
+const FROM_EDGE = 8
+const TO_EDGE = 19
 
 // --- Detail at distance ---------------------------------------------------
 //
@@ -65,7 +67,11 @@ const ROADSIDE = [
 const rand = (min, max) => min + Math.random() * (max - min)
 const eye = new THREE.Vector3()
 
-export function plantLivingTrees(renderer, { from, to, track, roadEdge }) {
+export function plantLivingTrees(renderer, { from, to, track, roadEdge, density = 1 }) {
+  // "None" means none - checked before a tree is grown, not after, since
+  // growing twenty of them is most of what God level's loading bar is for.
+  if (density <= 0) return new THREE.Group()
+
   const kit = new TwentyTrees(renderer, { wind: 0.55, textureSize: 512 })
   const group = new THREE.Group()
 
@@ -92,7 +98,7 @@ export function plantLivingTrees(renderer, { from, to, track, roadEdge }) {
   }
 
   const planted = []
-  for (let z = from; z < to; z += rand(SPACING * 0.7, SPACING * 1.3)) {
+  for (let z = from; z < to; z += rand(SPACING * 0.7, SPACING * 1.3) / density) {
     for (const side of [-1, 1]) {
       const source = stock[Math.floor(Math.random() * stock.length)]
       const copy = source.tree.clone()

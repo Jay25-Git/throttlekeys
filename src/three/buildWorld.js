@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { buildSkyline } from './skyline.js'
 import { buildTrees } from './foliage.js'
 import { PAVING_TYPES, pavingTextures } from './paving.js'
+import { buildRamps } from './rampMesh.js'
 import { QUALITY, qualityOrDefault } from '../data/graphics.js'
 
 export const MIN_ROAD_HALF_WIDTH = 12
@@ -236,7 +237,13 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality, god, r
   // God level puts a grass field either side instead, blades and all.
   let turf = null
   if (q.grass && god) {
-    turf = god.buildGrassVerge({ from, to, track, roadEdge: ROAD_HALF_WIDTH })
+    turf = god.buildGrassVerge({
+      from,
+      to,
+      track,
+      roadEdge: ROAD_HALF_WIDTH,
+      anisotropy: q.anisotropy,
+    })
     group.add(turf)
   } else {
   // Flat paving, swept with the road so the verge turns too.
@@ -289,6 +296,12 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality, god, r
   )
   road.receiveShadow = true
   group.add(road)
+
+  // Ramps, where the track found a straight long enough for one. `q.ramps`
+  // only decides whether the track was asked to look for any in the first
+  // place - see RaceScene's createTrack call - so an empty list here is the
+  // normal, no-op shape of this when they are off.
+  if (track.ramps?.length) group.add(buildRamps(track.ramps, track, ROAD_HALF_WIDTH, laneXs))
 
   // Kerbs along both edges.
   const kerbMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.8 })
@@ -369,41 +382,56 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality, god, r
     ),
   )
 
-  const skyline = buildSkyline({
-    from,
-    to,
-    track,
-    density: q.buildings,
-    shadows: q.sceneryShadows,
-    grid: q.cityGrid,
-  })
+  // God level builds a city out of thirty modelled buildings; every other
+  // setting repeats the four procedural blocks.
+  const skyline =
+    q.cityGrid && god?.city
+      ? god.buildCity(god.city, {
+          from,
+          to,
+          track,
+          density: q.buildings,
+          shadows: q.sceneryShadows,
+        })
+      : buildSkyline({
+          from,
+          to,
+          track,
+          density: q.buildings,
+          shadows: q.sceneryShadows,
+          grid: q.cityGrid,
+        })
   group.add(skyline)
 
-  // God level grows its trees instead of repeating them, and keeps the
-  // instanced wood behind them for the depth the grown ones cannot afford.
+  // God level grows its trees rather than repeating them, and that is the
+  // only wood it has: mixing the two put a flat-shaded cardboard tree next
+  // to a grown one, which only made the grown one look borrowed.
   let living = null
+  let foliage = null
   if (q.livingTrees && god && renderer) {
     living = god.plantLivingTrees(renderer, {
       from: from - 60,
       to: to + 60,
       track,
       roadEdge: ROAD_HALF_WIDTH,
+      density: q.trees,
     })
     group.add(living)
-  }
-  group.add(
-    buildTrees({
+  } else {
+    foliage = buildTrees({
       from: from - 60,
       to: to + 60,
       track,
       roadEdge: ROAD_HALF_WIDTH,
       heightAt: groundHeightAt,
-      // Thinned where grown trees are already standing, so the verge is not
-      // two woods in the same place.
-      density: living ? q.trees * 0.45 : q.trees,
+      density: q.trees,
       shadows: q.sceneryShadows,
-    }),
-  )
+    })
+    // Wind is a setting of its own now, not tied to which quality tier drew
+    // the trees - so it is set once here rather than baked into buildTrees.
+    foliage.userData.setWind?.(q.wind ? 1 : 0)
+    group.add(foliage)
+  }
 
   // --- Start and finish ---
   const stripeMat = new THREE.MeshStandardMaterial({ map: checkerTexture(16, 2), roughness: 0.7 })
@@ -426,12 +454,21 @@ export function buildWorld(scene, { raceDistance, laneXs, track, quality, god, r
     setNight(k) {
       skyline.userData.setNight?.(k)
     },
+    // Wind is toggled live, from the pause menu, without laying the track
+    // again - so whichever of grass, grown crowns or the roadside wood is
+    // actually standing has to be told directly rather than rebuilt.
+    setWind(k) {
+      turf?.userData.setWind?.(k)
+      living?.userData.setWind?.(k)
+      foliage?.userData.setWind?.(k)
+    },
     update(t, dt, camera) {
       skyline.userData.update?.(t)
       // The grass and the crowns move on their own clock; everything else
       // in the world is nailed down.
       turf?.userData.update?.(t)
       living?.userData.update?.(dt, camera)
+      foliage?.userData.update?.(t)
     },
     dispose() {
       living?.userData.dispose?.()

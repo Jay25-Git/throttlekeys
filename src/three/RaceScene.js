@@ -14,17 +14,18 @@ import {
 } from './env.js'
 import Birds from './birds.js'
 import { SCENERY_LAYER } from './skyline.js'
-import { buildCar, disposeCar, preloadCars, updateCar } from './carKit.js'
+import { buildCar, disposeCar, preloadCar, preloadCars, updateCar } from './carKit.js'
 import { buildWorld, disposeWorld } from './buildWorld.js'
 import RearMirror from './mirror.js'
-import { createTrack } from './track.js'
+import { RAMP_LAUNCH_ANGLE, createTrack, jumpPose, rampSurfaceHeight } from './track.js'
 import { SpeedAir, addExhaust, disposeExhaust, updateExhaust } from './effects.js'
 import {
+  BUILD_KEYS,
   DEFAULT_FOV,
   QUALITY,
   cleanFov,
-  needsRebuild,
   qualityOrDefault,
+  setCustomQuality,
 } from '../data/graphics.js'
 import { loadGodLevel } from './god/index.js'
 
@@ -45,10 +46,14 @@ const BONNET_EYE = { y: 1.12, z: 0.95 }
 const BONNET_AIM = { ahead: 20, y: 0.35 }
 
 export default class RaceScene {
-  constructor(canvas, { quality, fov } = {}) {
+  constructor(canvas, { quality, fov, customSettings } = {}) {
     // Held before anything is built: the city's density and the road's
     // texture are decided at build time, not switched on afterwards.
     this.quality = qualityOrDefault(quality)
+    // Custom is a settings object resolved into a tier, not a tier of its
+    // own - so it has to be resolved before the first read of QUALITY.custom
+    // below, which is every read from here on.
+    if (this.quality === 'custom') setCustomQuality(customSettings)
     this.fov = cleanFov(fov ?? DEFAULT_FOV)
 
     this.renderer = new THREE.WebGLRenderer({
@@ -134,12 +139,38 @@ export default class RaceScene {
     const laneXs = racers.map((r) => r.lane).sort((a, b) => a - b)
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
+    // Car graphics upgrades one car on the grid, not the grid: the player's
+    // own, to whatever material the Garage showroom uses. Fixed for the
+    // whole race, the same as the car and paint chosen to drive it - there
+    // is no rebuilding a mesh mid-corner the way the world can be rebuilt.
+    const carGraphics = QUALITY[this.quality].carGraphics
+    const playerCarMode =
+      carGraphics === 'god' ? 'showroom' : carGraphics === 'extreme' ? 'hq' : 'race'
+
     const steps = [
-      // Only the models this grid actually uses are fetched.
-      ['Rolling out the cars', () => preloadCars([...new Set(racers.map((r) => r.carId))])],
-      ['Waking the world up', () => this.loadGod()],
+      // Only the models this grid actually uses are fetched. The player's
+      // own car is preloaded twice when its material is upgraded: once in
+      // whatever everybody shares, once in its own.
+      [
+        'Rolling out the cars',
+        () =>
+          Promise.all([
+            preloadCars([...new Set(racers.map((r) => r.carId))]),
+            playerCarMode !== 'race' ? preloadCar(state.player.carId, { mode: playerCarMode }) : null,
+          ]),
+      ],
+      [
+        'Waking the world up',
+        () =>
+          this.loadGod((done, name) =>
+            onProgress((1 + done) / (steps.length + 1), `Raising the ${name.replace('-', ' ')}`),
+          ),
+      ],
       ['Laying the road', () => {
-        this.track = createTrack({ raceDistance: state.raceDistance })
+        this.track = createTrack({
+          raceDistance: state.raceDistance,
+          ramps: QUALITY[this.quality].ramps,
+        })
         state.track = this.track
         this.laneXs = laneXs
         this.createWorld()
@@ -152,9 +183,12 @@ export default class RaceScene {
       ...racers.map((racer) => [
         `Rolling out ${racer.name}`,
         () => {
-          const car = buildCar(new THREE.Color(racer.accent), racer.carId, 'race', {
-            shadows: !!racer.isPlayer,
-          })
+          const car = buildCar(
+            new THREE.Color(racer.accent),
+            racer.carId,
+            racer.isPlayer ? playerCarMode : 'race',
+            { shadows: !!racer.isPlayer },
+          )
           car.position.set(racer.lane, 0, 0)
           this.scene.add(car)
           this.cars.set(racer.id, car)
@@ -166,6 +200,7 @@ export default class RaceScene {
         // they are settled once every car is on it.
         this.applyShadows()
         this.applyEffects()
+        this.applyWind()
       }],
       ['Warming up', () => {
         const p = state.player
@@ -196,11 +231,17 @@ export default class RaceScene {
   // The world as this quality wants it. Also used when the quality changes
   // mid-race: the city's density and the road's texture are baked in here,
   // so the only way to change them is to lay the track again.
-  // God level arrives in its own bundle. Nothing else waits on this, and on
-  // every other setting it resolves without a network request.
-  async loadGod() {
-    if (!QUALITY[this.quality].livingTrees || this.god) return
-    this.god = await loadGodLevel()
+  // God level arrives in its own bundle; Custom can ask for a piece of it -
+  // grown trees, grass, grit, a laid-out city - without asking for all four.
+  // Only the city is its own download on top of the bundle, so that is the
+  // one part gated separately.
+  async loadGod(onProgress = () => {}) {
+    const q = QUALITY[this.quality]
+    if (!(q.livingTrees || q.grass || q.cityGrid || q.dust)) return
+    this.god ??= await loadGodLevel()
+    if (this.disposed) return
+    // Cached across races: the city is the same thirty models every time.
+    if (q.cityGrid) this.god.city ??= await this.god.loadCity(onProgress)
   }
 
   createWorld() {
@@ -292,15 +333,15 @@ export default class RaceScene {
   // it. Road grit is God level only, and needs its pack loaded first.
   applyEffects() {
     const q = QUALITY[this.quality]
-    const want = q.effects
-    if (want && !this.air) this.air = new SpeedAir(this.scene, { dense: !!q.livingTrees })
-    if (!want && this.air) {
+    const wantAir = q.air
+    if (wantAir && !this.air) this.air = new SpeedAir(this.scene, { dense: !!q.livingTrees })
+    if (!wantAir && this.air) {
       this.air.dispose()
       this.air = null
     }
     if (q.dust && this.god && !this.dust) this.dust = new this.god.RoadDust(this.scene)
     // Thicker air is a different pool, not a louder one.
-    if (want && this.air && this.air.dense !== !!q.livingTrees) {
+    if (wantAir && this.air && this.air.dense !== !!q.livingTrees) {
       this.air.dispose()
       this.air = new SpeedAir(this.scene, { dense: !!q.livingTrees })
     }
@@ -309,32 +350,47 @@ export default class RaceScene {
       this.dust = null
     }
     const playerId = this.state?.player?.id
+    const wantExhaust = q.exhaust
     for (const [id, car] of this.cars) {
       const has = !!car.userData.flames
       const wantsLight = !!q.livingTrees && id === playerId
       // A car whose pipes need a light adding or taking away is rebuilt
       // rather than patched: there are four cones and one lamp in it.
-      if (has && want && !!car.userData.exhaustLight !== wantsLight) disposeExhaust(car)
-      if (want && !car.userData.flames) addExhaust(car, { light: wantsLight })
-      else if (!want && car.userData.flames) disposeExhaust(car)
+      if (has && wantExhaust && !!car.userData.exhaustLight !== wantsLight) disposeExhaust(car)
+      if (wantExhaust && !car.userData.flames) addExhaust(car, { light: wantsLight })
+      else if (!wantExhaust && car.userData.flames) disposeExhaust(car)
     }
+  }
+
+  // The wind toggle doesn't rebuild anything - grass, grown crowns and the
+  // roadside wood all take it live.
+  applyWind() {
+    this.world?.userData?.setWind?.(QUALITY[this.quality].wind ? 1 : 0)
   }
 
   // Everything the renderer can be told straight away is; the city's density
   // and the road's texture mean laying the track again, which is why this is
   // offered from a paused race rather than mid-corner.
-  async setQuality(id) {
+  //
+  // Custom is the one tier that can change under its own name: a dropdown
+  // flipped while already on Custom does not change `id`, so the early exit
+  // below only fires when neither the tier nor a Custom setting moved.
+  async setQuality(id, customSettings) {
     const next = qualityOrDefault(id)
-    if (next === this.quality) return
-    const rebuild = needsRebuild(this.quality, next) && !!this.world
+    const prevTier = { ...QUALITY[this.quality] }
+    if (next === 'custom') setCustomQuality(customSettings)
+    if (next === this.quality && next !== 'custom') return
+
+    const rebuild = BUILD_KEYS.some((key) => prevTier[key] !== QUALITY[next][key]) && !!this.world
     this.quality = next
 
     this.renderer.setPixelRatio(this.pixelRatio())
     this.resize()
     this.applyRange()
 
-    // Switching up to God level mid-race downloads the pack before the
-    // track can be laid again. The race is paused; the wait is the point.
+    // Switching up to a setting that needs the God-level bundle mid-race
+    // downloads it before the track can be laid again. The race is paused;
+    // the wait is the point.
     await this.loadGod()
     if (this.disposed) return
 
@@ -354,6 +410,7 @@ export default class RaceScene {
 
     this.applyShadows()
     this.applyEffects()
+    this.applyWind()
   }
 
   // Widening the view is a taste, not a cheat: the speed boost is added on
@@ -459,23 +516,39 @@ export default class RaceScene {
       const car = this.cars.get(racer.id)
       if (!car) continue
       const at = this.track.placeAt(racer.distance, racer.lane)
-      car.position.set(at.x, 0, at.z)
+
+      // A ramp - climbing one or flying off it - sets the car's height and
+      // pitch exactly, every frame: it is either resting on a surface whose
+      // shape is already known, or following a solved physical arc, and
+      // either way there is nothing to ease toward. Only flat ground, where
+      // the car's attitude is a feeling rather than a fact, gets the lerp.
+      const { y, pitch: exactPitch, onRamp } = this.rampPoseFor(racer, now)
+      car.position.set(at.x, y, at.z)
       car.rotation.y = at.heading
 
       const prev = this.prevSpeeds.get(racer.id) ?? 0
       const accel = dt > 0 ? (racer.speed - prev) / dt : 0
       this.prevSpeeds.set(racer.id, racer.speed)
 
-      // Squat under power, dive when lifting off.
-      const pitch = THREE.MathUtils.clamp(-accel * 0.0035, -0.035, 0.035)
-      car.rotation.x += (pitch - car.rotation.x) * Math.min(1, dt * 6)
+      // Squat under power, dive when lifting off, on flat ground; the
+      // ramp's own slope or the jump's own velocity angle once there is
+      // one. One blend for all three, not a hard switch between them - a
+      // real suspension catches up to a new angle, it does not teleport to
+      // it, and the last version of this snapped pitch the instant the car
+      // crossed onto or off a ramp, which read as the car cutting through
+      // it rather than riding up it. Quick enough (under a tenth of a
+      // second to settle) that it still reads as exact, not laggy.
+      const wantPitch = onRamp
+        ? exactPitch
+        : THREE.MathUtils.clamp(-accel * 0.0035, -0.035, 0.035)
+      car.rotation.x += (wantPitch - car.rotation.x) * Math.min(1, dt * 20)
       car.rotation.order = 'YXZ'
 
       updateCar(car, { speed: racer.speed, dt, braking: accel < -2 })
       // Flame comes out of a car that is pulling, not one that is merely
       // moving, so the pipes follow acceleration rather than speed alone.
       if (car.userData.flames) {
-        updateExhaust(car, { speed: racer.speed, boost: accel / 6 })
+        updateExhaust(car, { speed: racer.speed, boost: accel / 6, nitro: !!racer.nitro?.active })
       }
       this.dust?.emit(car, { speed: racer.speed, boost: accel / 6, dt })
     }
@@ -483,9 +556,9 @@ export default class RaceScene {
     // Blinking aviation lights on the towers, grass in the wind, and the
     // crowns of the grown trees.
     this.world?.userData?.update?.(now / 1000, dt, this.camera)
-    this.updateCamera(state, dt, phase)
+    this.updateCamera(state, dt, phase, now)
     this.updateShadowFocus(state)
-    this.air?.update(dt, state.player.speed, this.camera)
+    this.air?.update(dt, state.player.speed, this.camera, !!state.player.nitro?.active)
     this.dust?.update(dt, this.camera)
     this.birds?.update(dt, state.player.distance)
     positionSun(this.sun, this.camera)
@@ -501,12 +574,28 @@ export default class RaceScene {
     this.mirror.draw()
   }
 
-  updateCamera(state, dt, phase) {
-    if (this.cameraMode === 'cockpit') this.updateCockpitCamera(state, dt)
-    else this.updateChaseCamera(state, dt, phase)
+  // A ramp - climbing one or flying off it - sets a car's height and pitch
+  // exactly, every frame: it is either resting on a surface whose shape is
+  // already known, or following a solved physical arc, and either way there
+  // is nothing to ease toward. Shared by the cars themselves and by both
+  // cameras, which otherwise track the road under where the player's car
+  // used to be rather than the car - the one place in the frame that
+  // actually left it.
+  rampPoseFor(racer, now) {
+    if (racer.jump) {
+      const pose = jumpPose((now - racer.jump.t0) / 1000, racer.jump.launch)
+      return { y: pose.height, pitch: pose.pitch, onRamp: true }
+    }
+    const y = rampSurfaceHeight(this.track.ramps, racer.distance)
+    return y > 0 ? { y, pitch: RAMP_LAUNCH_ANGLE, onRamp: true } : { y: 0, pitch: 0, onRamp: false }
   }
 
-  updateChaseCamera(state, dt, phase) {
+  updateCamera(state, dt, phase, now) {
+    if (this.cameraMode === 'cockpit') this.updateCockpitCamera(state, dt, now)
+    else this.updateChaseCamera(state, dt, phase, now)
+  }
+
+  updateChaseCamera(state, dt, phase, now) {
     const p = state.player
     const fast = THREE.MathUtils.clamp(p.speed / FAST, 0, 1)
 
@@ -514,11 +603,15 @@ export default class RaceScene {
     // even when the road ahead is empty.
     const back = (phase === 'racing' ? 5.9 : 5.6) + fast * 2.1
     const height = 2.45 + fast * 0.45
+    // However high the car itself is right now - on a ramp, or mid-jump -
+    // the camera rides along at the same height above it, the same as it
+    // always has above flat road.
+    const carY = this.rampPoseFor(p, now).y
 
     const behind = this.track.placeAt(p.distance - back, p.lane)
     const ahead = this.track.placeAt(p.distance + 14 + fast * 10, p.lane * 0.55)
-    const targetPos = new THREE.Vector3(behind.x, height, behind.z)
-    const targetLook = new THREE.Vector3(ahead.x, 0.82, ahead.z)
+    const targetPos = new THREE.Vector3(behind.x, height + carY, behind.z)
+    const targetLook = new THREE.Vector3(ahead.x, 0.82 + carY, ahead.z)
 
     // Follow with a little lag so the car breathes inside the frame.
     const follow = 1 - Math.exp(-dt * 7)
@@ -540,10 +633,11 @@ export default class RaceScene {
   // Bonnet camera: mounted just in front of the windscreen, looking out over
   // the car's own nose. A little float with speed so it feels driven rather
   // than bolted on.
-  updateCockpitCamera(state, dt) {
+  updateCockpitCamera(state, dt, now) {
     const p = state.player
     const fast = THREE.MathUtils.clamp(p.speed / FAST, 0, 1)
     const t = performance.now() / 1000
+    const carY = this.rampPoseFor(p, now).y
 
     const bob = Math.sin(t * 9) * 0.005 * fast + Math.sin(t * 5.3) * 0.004 * fast
     const shake = fast * fast * 0.014
@@ -553,10 +647,10 @@ export default class RaceScene {
 
     this.camPos.set(
       nose.x + (Math.random() - 0.5) * shake,
-      BONNET_EYE.y + bob + (Math.random() - 0.5) * shake,
+      BONNET_EYE.y + carY + bob + (Math.random() - 0.5) * shake,
       nose.z,
     )
-    this.camLook.set(ahead.x, BONNET_AIM.y, ahead.z)
+    this.camLook.set(ahead.x, BONNET_AIM.y + carY, ahead.z)
 
     this.camera.position.copy(this.camPos)
     this.camera.lookAt(this.camLook)

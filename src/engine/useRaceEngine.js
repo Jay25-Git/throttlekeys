@@ -9,8 +9,15 @@ import { timeOrDefault } from '../three/env.js'
 import { cleanPlaylist, cleanRotate } from '../data/music.js'
 import { createBots, paceMultiplier } from './bots.js'
 import { computeClickStats, computeStats } from './stats.js'
+import { rampAt, rampLaunch } from '../three/track.js'
 import {
   METERS_PER_CHAR,
+  MIN_RAMP_SPEED,
+  NITRO,
+  NITRO_BOOST_MPS,
+  NITRO_DURATION_MS,
+  NITRO_JUMP_FACTOR,
+  REVERSE_SPEED,
   advance,
   inputRate,
   mpsToKmh,
@@ -137,6 +144,21 @@ export function useRaceEngine() {
       // `chars` throughout because that is what the wire calls it.
       chars: 0,
       finishedAt: null,
+      // Held while Ctrl+Shift (or a long press, in the click test) is down.
+      // Typing is paused for exactly as long as this is true - see onType.
+      reversing: false,
+      // Set the instant a ramp is cleared at speed; cleared again once the
+      // jump's own duration has played out. See applyRampGate below.
+      jump: null,
+      // True only while stopped dead against a ramp too slow to climb - the
+      // HUD's cue to reverse and come back at it.
+      lowMomentum: false,
+      // When the last mistake-free, brisk-enough stretch began, and the
+      // earliest time the next nitro is allowed to start - see NITRO in
+      // physics.js and stepPhysics below.
+      nitroCleanSince: null,
+      nitroNextAt: 0,
+      nitro: { active: false, until: 0 },
     }
 
     let others
@@ -508,19 +530,26 @@ export function useRaceEngine() {
     (value) => {
       const s = st.current
       if (!s || s.player.finishedAt != null || s.pausedAt != null) return
+      // Reversing pauses typing the same way it pauses the clock on nitro:
+      // one or the other, never both from the same keystroke.
+      if (s.player.reversing) return
       const next = value.slice(0, s.target.length)
       const now = performance.now()
 
       if (next.length > typed.length) {
         if (s.firstInputAt == null) s.firstInputAt = now
         for (let i = typed.length; i < next.length; i++) {
+          const correct = next[i] === s.target[i]
           s.keystrokes.push({
             t: now - s.firstInputAt,
             index: i,
             expected: s.target[i],
             actual: next[i],
-            correct: next[i] === s.target[i],
+            correct,
           })
+          // A single mistake anywhere in the stretch costs the whole nitro
+          // streak, not just the character itself.
+          if (!correct) s.player.nitroCleanSince = now
         }
         s.lastInputAt = now
       }
@@ -557,6 +586,7 @@ export function useRaceEngine() {
     const s = st.current
     if (!s || s.mode.hasText) return
     if (s.player.finishedAt != null || s.pausedAt != null || s.goAt == null) return
+    if (s.player.reversing) return
 
     const now = performance.now()
     if (s.firstInputAt == null) s.firstInputAt = now
@@ -566,6 +596,16 @@ export function useRaceEngine() {
     s.rateHistory.push({ t: now, chars: s.player.chars })
     if (s.room) s.room.net.progress(s.player.chars, s.room.net.now() - s.serverGoAt)
     setClicks(s.player.chars)
+  }, [])
+
+  // Ctrl+Shift held (or a long press, in the click test): back the car up to
+  // get a run-up at a ramp that was too slow to climb. `active` is the held
+  // state itself, not an edge - called on every keydown/keyup and on every
+  // pointer down/up, so it is idempotent either way.
+  const setReversing = useCallback((active) => {
+    const s = st.current
+    if (!s || s.player.finishedAt != null) return
+    s.player.reversing = !!active
   }, [])
 
   return {
@@ -591,6 +631,7 @@ export function useRaceEngine() {
     beginCountdown,
     reset,
     onType,
+    setReversing,
     onRemoteProgress,
     onRemoteFinish,
     applyServerStandings,
@@ -615,25 +656,57 @@ function remoteRacer(id, name, lane, accent) {
     earned: 0,
     finishedAt: null,
     rateHistory: [{ t: 0, chars: 0 }],
+    jump: null,
+    nitro: { active: false },
   }
 }
 
 function stepPhysics(s, dt, now) {
   const { player } = s
 
+  // --- Nitro: a clean, brisk streak earns three seconds of boost -----------
+  //
+  // "Brisk" and "how long" are each test's own numbers, not one converted
+  // into the other - see NITRO in physics.js. The clock resets on a mistake,
+  // on falling under pace, and on reversing, all three being "not currently
+  // earning it"; the reset timer is separate from the streak timer, so a
+  // streak that finishes well inside the window does not pay out again
+  // before the reset has actually elapsed.
+  const nitroCfg = NITRO[s.mode.hasText ? 'type' : 'click']
+  if (player.nitroCleanSince == null) player.nitroCleanSince = now
+  const rawRate = inputRate(s.rateHistory, now)
+  const rateMps = rateToMps(rawRate, s.metresPerUnit)
+  if (player.reversing || rawRate < nitroCfg.minRate) player.nitroCleanSince = now
+  if (
+    !player.nitro.active &&
+    now >= player.nitroNextAt &&
+    now - player.nitroCleanSince >= nitroCfg.windowMs
+  ) {
+    player.nitro = { active: true, until: now + NITRO_DURATION_MS }
+    player.nitroCleanSince = now
+    player.nitroNextAt = now + nitroCfg.resetMs
+  } else if (player.nitro.active && now >= player.nitro.until) {
+    player.nitro = { active: false, until: 0 }
+  }
+
   // --- Player: input rate sets the target speed, the car eases toward it ---
   s.rateHistory.push({ t: now, chars: player.chars })
   pruneHistory(s.rateHistory, now)
   const earned = player.chars * s.metresPerUnit
-  const targetSpeed = syncedTarget(
-    rateToMps(inputRate(s.rateHistory, now), s.metresPerUnit),
-    earned,
-    player.distance,
-  )
 
-  player.speed = advance(player.speed, targetSpeed, dt)
-  player.distance += player.speed * dt
+  let targetSpeed
+  if (player.reversing) {
+    targetSpeed = -REVERSE_SPEED
+  } else {
+    targetSpeed = syncedTarget(rateMps, earned, player.distance)
+    if (player.nitro.active) targetSpeed += NITRO_BOOST_MPS
+  }
+
+  // `true`: the player is the one car allowed to actually go backwards.
+  player.speed = advance(player.speed, targetSpeed, dt, true)
+  player.distance = Math.max(0, player.distance + player.speed * dt)
   if (player.speed > s.topSpeed) s.topSpeed = player.speed
+  applyRampGate(player, s.track, now, true)
 
   // The race is over the instant the car touches the line - same rule as the
   // bots. Input stops there; anything still in the passage is simply track
@@ -661,20 +734,62 @@ function stepPhysics(s, dt, now) {
       )
       racer.speed = advance(racer.speed, want, dt)
       racer.distance = Math.min(s.raceDistance, racer.distance + racer.speed * dt)
+      // A remote car cannot reverse any more than a bot can - it is simply
+      // denied the jump if it is too slow when it reaches one.
+      applyRampGate(racer, s.track, now, false)
       // Crossing the line is the server's call, not ours: it decides the
       // order, so the car waits on the line for the word.
       continue
     }
 
-    // --- Bots: steady pace with their own human-ish wobble ---
+    // --- Bots: steady pace with their own human-ish wobble, plus a nitro
+    // burst of their own. They have no accuracy to lose and no reverse to
+    // reach for, so theirs is simply a clock: three boosted seconds in
+    // every ten, phase-shifted per bot so the grid does not light up at
+    // once. `warmup` already is a per-bot random seconds value - reused
+    // here rather than drawing a fresh one.
     const want = rateToMps(racer.baseRate, s.metresPerUnit) * paceMultiplier(racer, elapsed)
-    racer.speed = advance(racer.speed, want, dt)
+    const cycle = nitroCfg.resetMs / 1000
+    const phase = (elapsed + racer.warmup * 53) % cycle
+    const nitroActive = phase < NITRO_DURATION_MS / 1000
+    racer.nitro = { active: nitroActive }
+    racer.speed = advance(racer.speed, nitroActive ? want + NITRO_BOOST_MPS : want, dt)
     racer.distance += racer.speed * dt
+    applyRampGate(racer, s.track, now, false)
     if (racer.distance >= s.raceDistance) {
       racer.distance = s.raceDistance
       racer.finishedAt = now - s.goAt + s.lateMs
     }
   }
+}
+
+// Shared by the player, the bots and the remote racers: lands a finished
+// jump, launches a new one off anything fast enough to clear, and - only
+// where `canReverse` is true, which is only ever the player - stops the car
+// dead at the base of anything too slow to, instead of letting it crawl
+// through a ramp it never actually climbed.
+function applyRampGate(racer, track, now, canReverse) {
+  if (racer.jump && now - racer.jump.t0 >= racer.jump.launch.duration * 1000) racer.jump = null
+
+  const ramps = track?.ramps
+  if (!ramps?.length) return
+  const ramp = rampAt(ramps, racer.distance)
+  if (!ramp || (racer.jump && racer.jump.ramp === ramp)) return
+
+  if (racer.speed >= MIN_RAMP_SPEED) {
+    // Nitro launches further by actually leaving faster, not by stretching
+    // the same jump out - the extra height, airtime and distance all follow
+    // from that one number the same way they would for any other speed.
+    const launchSpeed = racer.nitro?.active ? racer.speed * NITRO_JUMP_FACTOR : racer.speed
+    racer.jump = { ramp, t0: now, launch: rampLaunch(launchSpeed) }
+    racer.lowMomentum = false
+  } else if (canReverse) {
+    racer.distance = ramp.start
+    racer.lowMomentum = true
+  }
+  // A bot or a remote car that is too slow gets neither branch: no jump, but
+  // no wall either. They have no way to back up and try again, so pinning
+  // them here would be a dead stop they can never recover from.
 }
 
 function sampleAndHud(s, now, setHud) {
@@ -743,6 +858,10 @@ function readHud(s, now) {
     place: board.findIndex((r) => r.isPlayer) + 1,
     fieldSize: s.bots.length + 1,
     stalled: player.speed < 1 && elapsedMs > 0,
+    reversing: player.reversing,
+    lowMomentum: player.lowMomentum && !player.reversing,
+    nitro: player.nitro.active,
+    jumping: !!player.jump,
     board,
   }
 }

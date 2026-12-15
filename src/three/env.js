@@ -91,7 +91,7 @@ export const TIMES = {
 }
 
 export const TIME_IDS = Object.keys(TIMES)
-export const DEFAULT_TIME = 'evening'
+export const DEFAULT_TIME = 'noon'
 export const timeOrDefault = (id) => (TIMES[id] ? id : DEFAULT_TIME)
 
 // A vertical gradient painted into a canvas. Used twice: as the sky dome, and

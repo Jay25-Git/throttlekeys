@@ -14,32 +14,59 @@ import '../styles/clickpad.css'
 // does not fire reliably when a hundred of them are being spawned a minute.
 const RIPPLE_MS = 420
 
-export default function ClickPad({ onClick, clicks, active, prompt }) {
+// A press held this long stops being a click and starts being the clicker's
+// own way of reversing - Ctrl+Shift for the rest of the game, a long press
+// here, since there is no keyboard this test asks anyone to touch.
+const REVERSE_HOLD_MS = 220
+
+export default function ClickPad({ onClick, onReverse, clicks, active, prompt }) {
   const [ripples, setRipples] = useState([])
   const nextId = useRef(0)
+  const holdTimer = useRef(null)
+  const reversingRef = useRef(false)
+
+  const endHold = useCallback(() => {
+    clearTimeout(holdTimer.current)
+    if (reversingRef.current) {
+      reversingRef.current = false
+      onReverse?.(false)
+    }
+  }, [onReverse])
 
   const press = useCallback(
     (e) => {
       if (!active) return
       // Middle and right buttons are for the browser, not the throttle.
       if (e.button !== undefined && e.button !== 0) return
-      onClick()
 
       const id = nextId.current++
       const rect = e.currentTarget.getBoundingClientRect()
-      setRipples((list) => [
-        ...list.slice(-11),
-        { id, x: e.clientX - rect.left, y: e.clientY - rect.top },
-      ])
+      const x = e.clientX - rect.left
+      const y = e.clientY - rect.top
+
+      // The click itself is charged immediately, same as ever - a press
+      // that turns into a hold only starts reversing after it, so letting
+      // go early still banked the one click it always would have.
+      onClick()
+      setRipples((list) => [...list.slice(-11), { id, x, y }])
       setTimeout(() => setRipples((list) => list.filter((r) => r.id !== id)), RIPPLE_MS)
+
+      clearTimeout(holdTimer.current)
+      holdTimer.current = setTimeout(() => {
+        reversingRef.current = true
+        onReverse?.(true)
+      }, REVERSE_HOLD_MS)
     },
-    [active, onClick],
+    [active, onClick, onReverse],
   )
 
   return (
     <div
       className="clickpad"
       onPointerDown={press}
+      onPointerUp={endHold}
+      onPointerLeave={endHold}
+      onPointerCancel={endHold}
       role="button"
       tabIndex={-1}
       aria-label={prompt}

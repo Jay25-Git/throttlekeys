@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { createTree } from './trees.js'
+import { createTree, setTreeWindStrength, updateTreeWind } from './trees.js'
 import { SCENERY_LAYER } from './skyline.js'
 import { instanceInChunks } from './instancing.js'
 
@@ -92,6 +92,9 @@ function prototypes() {
 // wood, not a different one.
 export function buildTrees({ from, to, track, roadEdge, heightAt, density = 1, shadows = true }) {
   const group = new THREE.Group()
+  // "None" means none, not the one clump `rand(9, 17) / density` places
+  // before dividing by zero sends the loop straight past `to`.
+  if (density <= 0) return group
   const parts = prototypes()
   const placements = new Map(MIX.map((m) => [m.type, []]))
   const bag = MIX.flatMap((m) => Array(m.weight).fill(m.type))
@@ -126,6 +129,16 @@ export function buildTrees({ from, to, track, roadEdge, heightAt, density = 1, s
     }
   }
 
-  group.userData = { count: [...placements.values()].reduce((n, l) => n + l.length, 0) }
+  group.userData = {
+    count: [...placements.values()].reduce((n, l) => n + l.length, 0),
+    // Shared across every call: there is only one roadside wood in a world
+    // at a time, so there is only one clock and one strength to set.
+    update(t) {
+      updateTreeWind(t)
+    },
+    setWind(k) {
+      setTreeWindStrength(k)
+    },
+  }
   return group
 }

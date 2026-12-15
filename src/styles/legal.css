@@ -117,7 +117,7 @@
 .legal__body a {
   color: var(--series-1);
   text-decoration: none;
-  border-bottom: 1px solid rgba(57, 135, 229, 0.4);
+  border-bottom: 1px solid rgba(255, 90, 31, 0.4);
 }
 
 .legal__body a:hover {
@@ -168,7 +168,7 @@
 .consent__text a {
   color: var(--series-1);
   text-decoration: none;
-  border-bottom: 1px solid rgba(57, 135, 229, 0.45);
+  border-bottom: 1px solid rgba(255, 90, 31, 0.45);
 }
 
 .consent__actions {

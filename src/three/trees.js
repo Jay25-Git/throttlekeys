@@ -23,6 +23,47 @@ const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 
 const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true });
 const frondMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, flatShading: true, side: THREE.DoubleSide });
 
+/* ---------- wind, for the instanced roadside wood ---------- */
+//
+// A standalone tree (see `update()` in assemble() below) sways by rotating
+// its whole canopy mesh. Once foliage.js has flattened and instanced that
+// canopy across a few hundred copies there is no one mesh left to rotate -
+// so the same motion is done again here, in the canopy materials' own
+// shader, keyed off each instance's world position so copies do not move in
+// step. Bark keeps its own material and never sways: a trunk bending with
+// its leaves looks like rubber, not wind.
+const windUniforms = { uTime: { value: 0 }, uWind: { value: 1 } };
+function windify(shader) {
+  shader.uniforms.uTime = windUniforms.uTime;
+  shader.uniforms.uWind = windUniforms.uWind;
+  shader.vertexShader = 'uniform float uTime;\nuniform float uWind;\n' + shader.vertexShader.replace(
+    '#include <begin_vertex>',
+    `#include <begin_vertex>
+#ifdef USE_INSTANCING
+    vec4 wp = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+#else
+    vec4 wp = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+#endif
+    // Higher off this tree's own base sways further, the same shape as the
+    // live preview's rotation - just done per vertex instead of per mesh.
+    float k = clamp(transformed.y * 0.12, 0.0, 1.0);
+    float gust = sin(uTime * 0.7 + wp.x * 0.08 + wp.z * 0.05) * 0.5 + 0.5;
+    float w = (sin(uTime * 1.6 + wp.x * 0.5 + wp.z * 0.33) * 0.6
+             + sin(uTime * 3.1 + wp.x * 1.1 - wp.z * 0.8) * 0.25) * (0.35 + gust);
+    transformed.x += w * k * uWind * 0.16;
+    transformed.z += w * k * uWind * 0.1;`,
+  );
+}
+leafMat.onBeforeCompile = windify;
+frondMat.onBeforeCompile = windify;
+
+export function updateTreeWind(t) {
+  windUniforms.uTime.value = t;
+}
+export function setTreeWindStrength(k) {
+  windUniforms.uWind.value = k;
+}
+
 /* ---------- helpers ---------- */
 function rng(seed) {
   let a = (seed >>> 0) || 1;

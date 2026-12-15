@@ -1,10 +1,18 @@
 import { useState } from 'react'
 import {
+  CAR_GRAPHICS_OPTIONS,
+  DEFAULT_CUSTOM_SETTINGS,
   DEFAULT_FOV,
+  DENSITY_OPTIONS,
+  LIGHTING_OPTIONS,
   MAX_FOV,
+  MAX_RENDER_DISTANCE,
   MIN_FOV,
+  MIN_RENDER_DISTANCE,
   QUALITY,
   QUALITY_IDS,
+  RESOLUTION_OPTIONS,
+  STYLE_OPTIONS,
   isHeavy,
 } from '../data/graphics.js'
 import '../styles/graphics.css'
@@ -14,13 +22,30 @@ import '../styles/graphics.css'
 // Both settings are yours alone. They describe the machine the game is being
 // played on, not the race everyone is in, so in a room nobody else is
 // affected by them and the host does not get to decide them for you.
-export default function GraphicsPicker({ quality, fov, onQuality, onFov, compact = false }) {
+export default function GraphicsPicker({
+  quality,
+  onQuality,
+  customSettings,
+  onCustomSettings,
+  fov,
+  onFov,
+  compact = false,
+}) {
   // God level is asked about rather than simply applied. It is the one
   // setting that can turn a playable race into a slideshow, and the only
   // one that makes the player wait at the loading bar for a download.
   const [asking, setAsking] = useState(null)
+  // Custom has eleven controls in it - too many to drop inline into a page
+  // that already has a difficulty card and a slider on it, so it gets its
+  // own dialog instead, the same way the heavy warning does.
+  const [customOpen, setCustomOpen] = useState(false)
 
   const choose = (id) => {
+    if (id === 'custom') {
+      onQuality(id)
+      setCustomOpen(true)
+      return
+    }
     if (isHeavy(id) && id !== quality) setAsking(id)
     else onQuality(id)
   }
@@ -59,6 +84,12 @@ export default function GraphicsPicker({ quality, fov, onQuality, onFov, compact
         </p>
       )}
 
+      {quality === 'custom' && (
+        <button type="button" className="gfx__editcustom" onClick={() => setCustomOpen(true)}>
+          Edit your custom settings
+        </button>
+      )}
+
       <label className="gfx__fov" style={{ '--fill': `${fill.toFixed(1)}%` }}>
         <span className="gfx__fovhead">
           Field of view <strong>{fov}&deg;</strong>
@@ -93,6 +124,14 @@ export default function GraphicsPicker({ quality, fov, onQuality, onFov, compact
           onCancel={() => setAsking(null)}
         />
       )}
+
+      {customOpen && (
+        <CustomDialog
+          settings={customSettings ?? DEFAULT_CUSTOM_SETTINGS}
+          onChange={onCustomSettings}
+          onClose={() => setCustomOpen(false)}
+        />
+      )}
     </div>
   )
 }
@@ -125,5 +164,183 @@ function HeavyWarning({ tier, onConfirm, onCancel }) {
         </div>
       </div>
     </div>
+  )
+}
+
+// Eleven dials rather than four fixed mixes. A dropdown where there are three
+// or more named choices, a toggle where the only question is on or off, and
+// one slider for the one setting that is already a number.
+const TOGGLES = [
+  { key: 'wind', label: 'Wind animation', hint: 'Trees and grass swaying.' },
+  { key: 'dust', label: 'Road dust', hint: 'Grit lifted off the road at speed.' },
+  { key: 'exhaust', label: 'Exhaust', hint: 'Flame out of the pipes under power.' },
+  { key: 'shadows', label: 'Shadows', hint: 'Cast by the car and the scenery.' },
+  { key: 'birds', label: 'Birds', hint: 'A flock over the city.' },
+  { key: 'ramps', label: 'Ramps', hint: 'Jumps on the straights. Takes effect next race.' },
+  {
+    key: 'nitro',
+    label: 'Nitro boost',
+    hint: 'A clean, brisk streak earns three seconds of boost.',
+  },
+]
+
+// Its own dialog, not a panel that unfolds in the page: eleven controls is
+// enough that it wants a page of its own, and closing it is an action you
+// take on purpose rather than a side effect of scrolling past it.
+function CustomDialog({ settings, onChange, onClose }) {
+  return (
+    <div
+      className="customdialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Custom graphics settings"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div className="customdialog__card">
+        <header className="customdialog__head">
+          <h3 className="customdialog__title">Custom graphics</h3>
+          <button
+            type="button"
+            className="customdialog__close"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            &times;
+          </button>
+        </header>
+        <CustomSettings settings={settings} onChange={onChange} />
+        <div className="customdialog__actions">
+          <button type="button" className="btn btn--play" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CustomSettings({ settings, onChange }) {
+  const s = { ...DEFAULT_CUSTOM_SETTINGS, ...settings }
+  const set = (patch) => onChange?.({ ...s, ...patch })
+  const distFill =
+    ((s.distance - MIN_RENDER_DISTANCE) / (MAX_RENDER_DISTANCE - MIN_RENDER_DISTANCE)) * 100
+
+  return (
+    <div className="gfx__custom">
+      <div className="gfx__customrow">
+        <Field
+          label="Buildings"
+          value={s.buildings}
+          options={DENSITY_OPTIONS}
+          onChange={(v) => set({ buildings: v })}
+        />
+        <Field
+          label="Trees"
+          value={s.trees}
+          options={DENSITY_OPTIONS}
+          onChange={(v) => set({ trees: v })}
+        />
+      </div>
+
+      <div className="gfx__customrow">
+        <Field
+          label="Building type"
+          value={s.buildingType}
+          options={STYLE_OPTIONS}
+          onChange={(v) => set({ buildingType: v })}
+        />
+        <Field
+          label="Tree type"
+          value={s.treeType}
+          options={STYLE_OPTIONS}
+          onChange={(v) => set({ treeType: v })}
+        />
+      </div>
+      {(s.buildingType === 'realistic' || s.treeType === 'realistic') && (
+        <p className="gfx__custominfo">
+          {s.buildingType === 'realistic'
+            ? 'Realistic buildings download thirty modelled buildings the first time they’re picked, the same as God level.'
+            : 'Realistic trees take longer to build the track - they are grown, not repeated - but nothing is downloaded for them.'}
+        </p>
+      )}
+
+      <div className="gfx__customrow">
+        <Field
+          label="Lighting"
+          value={s.lighting}
+          options={LIGHTING_OPTIONS}
+          onChange={(v) => set({ lighting: v })}
+        />
+        <Field
+          label="Render resolution"
+          value={s.resolution}
+          options={RESOLUTION_OPTIONS}
+          onChange={(v) => set({ resolution: v })}
+        />
+      </div>
+
+      <Field
+        label="Car graphics"
+        value={s.carGraphics}
+        options={CAR_GRAPHICS_OPTIONS}
+        onChange={(v) => set({ carGraphics: v })}
+      />
+
+      <div className="gfx__toggles">
+        {TOGGLES.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className={`gfxtoggle ${s[t.key] ? 'gfxtoggle--on' : ''}`}
+            role="switch"
+            aria-checked={!!s[t.key]}
+            title={t.hint}
+            onClick={() => set({ [t.key]: !s[t.key] })}
+          >
+            <span className="gfxtoggle__label">{t.label}</span>
+            <span className="gfxtoggle__state">{s[t.key] ? 'On' : 'Off'}</span>
+          </button>
+        ))}
+      </div>
+
+      <label className="gfx__fov" style={{ '--fill': `${distFill.toFixed(1)}%` }}>
+        <span className="gfx__fovhead">
+          Render distance <strong>{s.distance.toFixed(2)}&times;</strong>
+        </span>
+        <input
+          className="slider__input"
+          type="range"
+          min={MIN_RENDER_DISTANCE}
+          max={MAX_RENDER_DISTANCE}
+          step={0.05}
+          value={s.distance}
+          aria-label="Render distance"
+          onChange={(e) => set({ distance: Number(e.target.value) })}
+        />
+      </label>
+    </div>
+  )
+}
+
+// A labelled dropdown. `options` is `{ id, label }[]`; three or more choices
+// is a `<select>`, not a row of buttons fighting each other for width.
+function Field({ label, value, options, onChange }) {
+  return (
+    <label className="gfxfield">
+      <span className="gfxfield__label">{label}</span>
+      <select
+        className="gfxfield__select"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }

@@ -12,6 +12,7 @@ export default function RaceView3D({
   mirror,
   timeOfDay,
   quality,
+  customSettings,
   fov,
   onProgress,
   onReady,
@@ -30,7 +31,7 @@ export default function RaceView3D({
   // The quality the scene is built with. Read once, because the city's
   // density is decided while the track is being laid; changing it afterwards
   // goes through setQuality, which knows what has to be rebuilt.
-  const openedWith = useRef({ quality, fov })
+  const openedWith = useRef({ quality, fov, customSettings })
 
   useEffect(() => {
     const scene = new RaceScene(canvasRef.current, openedWith.current)
@@ -79,8 +80,10 @@ export default function RaceView3D({
   }, [timeOfDay])
 
   useEffect(() => {
-    sceneRef.current?.setQuality(quality)
-  }, [quality])
+    // A Custom dropdown or toggle changes `customSettings` without changing
+    // `quality` itself, so both have to be watched for this to re-run.
+    sceneRef.current?.setQuality(quality, customSettings)
+  }, [quality, customSettings])
 
   useEffect(() => {
     sceneRef.current?.setFov(fov)

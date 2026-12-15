@@ -45,14 +45,39 @@ export const CARS = {
 // three. The player's choice is always honoured; the bots give way.
 export const GRID_TRIANGLE_BUDGET = 700000
 
-// Fill a grid under the budget. Bots take a varied car while there is room,
-// and the featherweight once there is not.
+// Fill a grid under the budget, every car type getting an equal turn rather
+// than an independent coin flip per bot. A blind draw per slot can spend the
+// whole budget on three Chirons before anything else gets a look in, which
+// is what had the grid reading as mostly Venenos with the odd heavy car
+// rather than a mix of five: once two or three heavy cars are seated the
+// budget is gone, and from there every remaining draw rejects down to the
+// featherweight regardless of which of the four heavy cars it tried.
+//
+// Walking a shuffled order of all five instead - one lap, then the next -
+// means the budget is spent across every type once before it is ever asked
+// to repeat one, so whichever of them do fit come out even. The Veneno
+// still fills whatever the budget cannot fit a heavier car into; that part
+// is the actual constraint, not something to paper over.
 export function assignBotCars(playerCarId, bots, rnd = Math.random) {
   let spent = CARS[playerCarId]?.triangles ?? 0
+  const order = [...CAR_IDS]
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+
+  let cursor = 0
   for (const bot of bots) {
-    const pick = CAR_IDS[Math.floor(rnd() * CAR_IDS.length)] ?? DEFAULT_CAR
-    const affordable = spent + CARS[pick].triangles <= GRID_TRIANGLE_BUDGET
-    bot.carId = affordable ? pick : DEFAULT_CAR
+    let pick = null
+    for (let tries = 0; tries < order.length; tries++) {
+      const candidate = order[cursor % order.length]
+      cursor++
+      if (spent + CARS[candidate].triangles <= GRID_TRIANGLE_BUDGET) {
+        pick = candidate
+        break
+      }
+    }
+    bot.carId = pick ?? DEFAULT_CAR
     spent += CARS[bot.carId].triangles
   }
   return spent
@@ -156,10 +181,12 @@ function makeMaterial(role, hex, paint, lamps, mode) {
       return P({ color: col(hex, 0x0b1a2a), metalness: 0.7, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03 })
     case 'glass':
       // Transmission costs a whole extra render pass per frame on top of the
-      // shader itself. One car in a showroom can afford it; eleven cannot.
-      return mode === 'race'
-        ? P({ color: 0x1a2026, metalness: 0.1, roughness: 0.03, transparent: true, opacity: 0.45, envMapIntensity: 1.6 })
-        : P({ color: 0x9aa6b2, roughness: 0.02, transmission: 0.92, thickness: 0.05, ior: 1.5, envMapIntensity: 1.6, transparent: true, side: THREE.DoubleSide })
+      // shader itself. The showroom draws exactly one car and can afford
+      // it; so can Custom's "god" car graphics, which upgrades the one car
+      // on the grid it applies to the same way. Nothing else gets it.
+      return mode === 'showroom'
+        ? P({ color: 0x9aa6b2, roughness: 0.02, transmission: 0.92, thickness: 0.05, ior: 1.5, envMapIntensity: 1.6, transparent: true, side: THREE.DoubleSide })
+        : P({ color: 0x1a2026, metalness: 0.1, roughness: 0.03, transparent: true, opacity: 0.45, envMapIntensity: 1.6 })
     case 'mirror':
       return P({ color: 0xffffff, metalness: 1, roughness: 0.02 })
     case 'chrome':

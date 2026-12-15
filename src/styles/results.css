@@ -66,7 +66,7 @@
 .stat--hero {
   grid-column: span 2;
   background:
-    linear-gradient(0deg, rgba(57, 135, 229, 0.12), transparent),
+    linear-gradient(0deg, rgba(255, 90, 31, 0.12), transparent),
     var(--surface);
   border-color: color-mix(in srgb, var(--series-1) 45%, transparent);
 }
@@ -132,7 +132,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent, var(--series-1));
 }
 
 .standing__meta,
@@ -150,6 +150,7 @@
 
 .results__actions {
   display: flex;
+  align-items: center;
   justify-content: center;
   gap: 0.75rem;
   flex-wrap: wrap;

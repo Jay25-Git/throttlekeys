@@ -16,10 +16,13 @@ export function loadGodLevel() {
       import('./livingTrees.js'),
       import('./grassVerge.js'),
       import('./roadDust.js'),
-    ]).then(([trees, grass, dust]) => ({
+      import('./cityKit.js'),
+    ]).then(([trees, grass, dust, city]) => ({
       plantLivingTrees: trees.plantLivingTrees,
       buildGrassVerge: grass.buildGrassVerge,
       RoadDust: dust.RoadDust,
+      loadCity: city.loadCity,
+      buildCity: city.buildCity,
     }))
   }
   return loaded

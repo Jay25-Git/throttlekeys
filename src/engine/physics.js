@@ -13,6 +13,43 @@
 // more, because people produce fewer of them - see data/modes.js.
 export const METERS_PER_CHAR = 5
 
+// --- Ramps, reverse and nitro -----------------------------------------------
+//
+// Everything below is still "nothing here knows what the throttle is" - a
+// speed in m/s, not a typing rate - so a ramp gates a clicker exactly as hard
+// as a typist, and nitro is earned the same way in both tests.
+
+// Below this, a ramp cannot be climbed - the car noses into the base of it
+// and stops rather than stalling halfway up. Comfortably under a default
+// bot's cruising speed (~30 m/s at level 30) and over what a stalled or
+// just-started car is doing, so it gates idling, not ordinary pace.
+export const MIN_RAMP_SPEED = 16
+
+// Holding reverse targets this many m/s backward. Modest - this is about
+// buying a run-up, not actually driving backward anywhere useful.
+export const REVERSE_SPEED = 9
+
+// Nitro asks for a clean, brisk streak and pays out three seconds of boost -
+// but "brisk" and "how long" are tuned per test rather than converted
+// through one shared road speed. Thirty-six words a minute for five seconds
+// is a stretch of fluent typing; 6.8 clicks a second for five is the same
+// kind of stretch for a clicker, not the same number run through a
+// conversion that would have asked a clicker for a road speed a typist
+// never has to reach. Each one resets on its own clock too, independent of
+// how long the streak that earned it actually took.
+export const NITRO_DURATION_MS = 3000
+export const NITRO = {
+  type: { minRate: 3.0, windowMs: 5000, resetMs: 5000 }, // 3.0 chars/s = 36 wpm
+  click: { minRate: 6.8, windowMs: 5000, resetMs: 15000 }, // 6.8 clicks/s
+}
+// A flat bonus on top of whatever target speed typing already earned, not a
+// multiplier - a multiplier rewards someone already going fast far more than
+// someone who just climbed out of a stall, which is backwards.
+export const NITRO_BOOST_MPS = 11
+// A ramp entered mid-nitro launches further - this is the one place nitro's
+// bonus speed is converted into something other than flat road speed.
+export const NITRO_JUMP_FACTOR = 1.45
+
 // How far back we look to judge "how fast is this person going right now".
 // Short enough to feel responsive, long enough not to jitter between inputs.
 export const RATE_WINDOW_MS = 1000
@@ -43,11 +80,21 @@ export const mpsToKmh = (mps) => mps * 3.6
 export const rateToMps = (unitsPerSec, metresPerUnit) => unitsPerSec * metresPerUnit
 
 // Ease `speed` toward `target`, then integrate into distance.
-export function advance(speed, target, dt) {
+//
+// `allowReverse` is the one thing that changes: without it, zero is a floor
+// the car coasts down to and stops at - fine for every car that never backs
+// up. With it (the player, and only while reverse is actually held), the
+// floor is lifted so a negative target is a real negative speed rather than
+// being read as "coasting to a stop" and snapped back to zero.
+export function advance(speed, target, dt, allowReverse = false) {
   const k = target > speed ? ACCEL_K : COAST_K
   // Exponential approach, framerate-independent.
   let next = target + (speed - target) * Math.exp(-k * dt)
-  if (target <= 0 && next < STOP_EPSILON) next = 0
+  if (allowReverse) {
+    if (target === 0 && Math.abs(next) < STOP_EPSILON) next = 0
+  } else if (target <= 0 && next < STOP_EPSILON) {
+    next = 0
+  }
   return next
 }
 

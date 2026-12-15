@@ -7,7 +7,16 @@ import '../styles/graphics.css'
 // Only offline. The clock, the bots and the typing all stop together, and
 // every timestamp the result is built from is moved forward when it starts
 // again, so a pause costs nothing and gains nothing.
-export default function PauseMenu({ quality, fov, onQuality, onFov, onResume, onQuit }) {
+export default function PauseMenu({
+  quality,
+  onQuality,
+  customSettings,
+  onCustomSettings,
+  fov,
+  onFov,
+  onResume,
+  onQuit,
+}) {
   return (
     <div className="pause" role="dialog" aria-modal="true" aria-label="Paused">
       <div className="pause__card">
@@ -20,7 +29,14 @@ export default function PauseMenu({ quality, fov, onQuality, onFov, onResume, on
 
         <section className="pause__section">
           <h3 className="pause__heading">Graphics</h3>
-          <GraphicsPicker quality={quality} fov={fov} onQuality={onQuality} onFov={onFov} />
+          <GraphicsPicker
+            quality={quality}
+            onQuality={onQuality}
+            customSettings={customSettings}
+            onCustomSettings={onCustomSettings}
+            fov={fov}
+            onFov={onFov}
+          />
         </section>
 
         <div className="pause__actions">

@@ -121,7 +121,7 @@
 }
 
 .field__input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent, var(--series-1));
   outline-offset: 1px;
 }
 
@@ -153,7 +153,7 @@
 }
 
 .grid-list__row.is-you {
-  border-color: var(--accent);
+  border-color: var(--accent, var(--series-1));
 }
 
 .grid-list__name {
@@ -209,11 +209,11 @@
 
 .minitier--on {
   color: var(--ink);
-  border-color: var(--accent);
+  border-color: var(--accent, var(--series-1));
 }
 
 .minitier:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent, var(--series-1));
   outline-offset: 2px;
 }
 

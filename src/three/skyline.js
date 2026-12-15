@@ -145,6 +145,10 @@ function gridPlacements(from, to, track, density, placements, bag) {
 // street at every quality, with more or less of it standing in the gaps.
 export function buildSkyline({ from, to, track, density = 1, shadows = true, grid = false }) {
   const group = new THREE.Group()
+  // Custom's "no buildings" asks for exactly that - not the one lonely block
+  // `rand(22, 34) / density` places before a division by zero sends the loop
+  // straight past `to`.
+  if (density <= 0) return group
   const { prototypes, parts } = city()
   const placements = new Map(BUILDING_TYPES.map((t) => [t, []]))
 

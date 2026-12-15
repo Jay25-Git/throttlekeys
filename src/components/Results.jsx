@@ -2,6 +2,7 @@ import { formatTime, ordinal } from '../engine/stats.js'
 import { MODES } from '../data/modes.js'
 import PaceChart from './PaceChart.jsx'
 import MistakeList from './MistakeList.jsx'
+import PlayButton from './PlayButton.jsx'
 import '../styles/results.css'
 
 // The scoreboard, which has two stories to tell.
@@ -40,9 +41,7 @@ export default function Results({
       </header>
 
       <div className="results__actions">
-        <button className="btn btn--play" onClick={onReplay}>
-          {replayLabel}
-        </button>
+        <PlayButton label={replayLabel} onPlay={onReplay} />
         <button className="btn btn--ghost" onClick={onMenu}>
           {menuLabel}
         </button>

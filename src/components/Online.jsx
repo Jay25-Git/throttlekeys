@@ -29,6 +29,8 @@ export default function Online({
   onMusicRotate,
   quality,
   onQuality,
+  customSettings,
+  onCustomSettings,
   fov,
   onFov,
   onExit,
@@ -60,6 +62,8 @@ export default function Online({
         onMusicRotate={onMusicRotate}
         quality={quality}
         onQuality={onQuality}
+        customSettings={customSettings}
+        onCustomSettings={onCustomSettings}
         fov={fov}
         onFov={onFov}
         onExit={onExit}
@@ -188,6 +192,8 @@ function Lobby({
   onMusicRotate,
   quality,
   onQuality,
+  customSettings,
+  onCustomSettings,
   fov,
   onFov,
   onExit,
@@ -295,8 +301,10 @@ function Lobby({
         </p>
         <GraphicsPicker
           quality={quality}
-          fov={fov}
           onQuality={onQuality}
+          customSettings={customSettings}
+          onCustomSettings={onCustomSettings}
+          fov={fov}
           onFov={onFov}
           compact
         />

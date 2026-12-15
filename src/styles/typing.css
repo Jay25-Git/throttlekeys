@@ -71,7 +71,7 @@
   width: 2px;
   background: var(--series-1);
   border-radius: 2px;
-  box-shadow: 0 0 8px rgba(57, 135, 229, 0.9);
+  box-shadow: 0 0 8px rgba(255, 90, 31, 0.9);
   animation: blink 1.05s steps(2, start) infinite;
 }
 

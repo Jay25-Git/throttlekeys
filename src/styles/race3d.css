@@ -59,13 +59,74 @@
 
 .speedo__fill {
   stroke: var(--series-1);
-  filter: drop-shadow(0 0 7px rgba(57, 135, 229, 0.75));
+  filter: drop-shadow(0 0 7px rgba(255, 90, 31, 0.75));
   transition: stroke-dasharray 0.09s linear, stroke 0.25s ease;
 }
 
 .speedo--stalled .speedo__fill {
   stroke: var(--status-critical);
   filter: drop-shadow(0 0 7px rgba(208, 59, 59, 0.75));
+}
+
+.speedo--reversing .speedo__fill {
+  stroke: #b043ff;
+  filter: drop-shadow(0 0 7px rgba(176, 67, 255, 0.75));
+}
+
+/* A ramp refused, in the one colour on this screen that means "wrong". */
+.lowmomentum {
+  position: absolute;
+  top: clamp(0.75rem, 2vh, 1.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  margin: 0;
+  padding: 0.5rem 1.1rem;
+  font-weight: 700;
+  font-size: clamp(0.95rem, 2.2vw, 1.3rem);
+  letter-spacing: 0.01em;
+  color: var(--status-critical);
+  background: rgba(10, 6, 6, 0.72);
+  border: 1px solid rgba(208, 59, 59, 0.5);
+  border-radius: var(--radius);
+  text-align: center;
+  pointer-events: none;
+  animation: lowmomentum-blink 0.7s steps(2, start) infinite;
+}
+
+.lowmomentum kbd {
+  color: var(--ink);
+  border-color: rgba(208, 59, 59, 0.5);
+}
+
+@keyframes lowmomentum-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* The nitro tank: a blink only while the boost is actually running. */
+.nitrotank {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+  padding: 0.3rem 0.6rem;
+  width: fit-content;
+  border-radius: 9px;
+  border: 1px solid rgba(176, 67, 255, 0.55);
+  background: rgba(40, 10, 60, 0.55);
+  color: #d9aaff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  animation: nitro-blink 0.5s steps(2, start) infinite;
+}
+
+@keyframes nitro-blink {
+  50% {
+    opacity: 0.4;
+  }
 }
 
 .speedo__read {
@@ -195,7 +256,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent, var(--series-1));
 }
 
 .board__name {
@@ -214,7 +275,7 @@
 .board__bar i {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--accent, var(--series-1));
   border-radius: 2px;
 }
 
