@@ -18,7 +18,9 @@ import {
   NITRO_BOOST_MPS,
   NITRO_DURATION_MS,
   NITRO_JUMP_FACTOR,
+  NITRO_MAX_USES,
   REVERSE_SPEED,
+  SPRINT_WIND_MS,
   advance,
   inputRate,
   mpsToKmh,
@@ -169,6 +171,13 @@ export function useRaceEngine() {
       nitroCleanSince: null,
       nitroNextAt: 0,
       nitro: { active: false, until: 0 },
+      // How many more times nitro can be cashed in this race - the streak
+      // itself can be rebuilt without limit, but each full tank spent
+      // counts against this too, on top of the ordinary reset clock.
+      nitroUsesLeft: NITRO_MAX_USES,
+      // Until when the booster pad's own violet-and-yellow wind replaces
+      // the ordinary streaking air - set on crossing the pad below.
+      sprintUntil: 0,
     }
 
     let others
@@ -689,12 +698,14 @@ function stepPhysics(s, dt, now) {
   if (player.reversing || rawRate < nitroCfg.minRate) player.nitroCleanSince = now
   if (
     !player.nitro.active &&
+    player.nitroUsesLeft > 0 &&
     now >= player.nitroNextAt &&
     now - player.nitroCleanSince >= nitroCfg.windowMs
   ) {
     player.nitro = { active: true, until: now + NITRO_DURATION_MS }
     player.nitroCleanSince = now
     player.nitroNextAt = now + nitroCfg.resetMs
+    player.nitroUsesLeft -= 1
   } else if (player.nitro.active && now >= player.nitro.until) {
     player.nitro = { active: false, until: 0 }
   }
@@ -780,7 +791,7 @@ function stepPhysics(s, dt, now) {
 // so leaving it and coming back (a reverse-and-retry, say) arms it again.
 // Never while rolling backwards through it: the pad is there to help a
 // car reach the ramp, not to send a reversing one further from it.
-function applyBooster(racer, ramps) {
+function applyBooster(racer, ramps, now) {
   const pad = boosterAt(ramps, racer.distance)
   if (!pad) {
     racer.boostedPad = null
@@ -789,6 +800,9 @@ function applyBooster(racer, ramps) {
   if (pad !== racer.boostedPad && racer.speed > 0) {
     racer.speed *= BOOST_PAD_MULTIPLIER
     racer.boostedPad = pad
+    // A different wind for exactly as long as this lasts, not the
+    // ordinary streaking air - see RaceScene, which reads this back.
+    racer.sprintUntil = now + SPRINT_WIND_MS
   }
 }
 
@@ -821,7 +835,7 @@ function applyRampGate(racer, track, now, canReverse) {
   const ramps = track?.ramps
   if (!ramps?.length) return
 
-  applyBooster(racer, ramps)
+  applyBooster(racer, ramps, now)
 
   // Already climbing one: tracked by the ramp object itself, not re-derived
   // from distance each tick - at speed, a single frame's travel can carry
@@ -917,8 +931,16 @@ function readHud(s, now) {
     fps: Math.round(s.fps),
     kmh: Math.round(mpsToKmh(player.speed)),
     mode: s.mode.id,
-    // The headline number, in whichever unit this mode counts in.
-    rate: rateOf(s.mode.id, player.chars, elapsedMs),
+    // The headline number, in whichever unit this mode counts in - the
+    // pace right now, the same one-second window nitro itself reads,
+    // not the race's lifetime average. Averaged over the whole race so
+    // far, one early click landing a few milliseconds after the line
+    // could read back as something like 60 cps - true of the maths, not
+    // of anything the player actually did - and it stayed slow to catch
+    // up with a real change in pace for the rest of the race. This is
+    // also the one number that should agree with whether the nitro bar
+    // is filling, since it is reading the same thing nitro is.
+    rate: rateOf(s.mode.id, inputRate(s.rateHistory, now), 1000),
     rateLabel: s.mode.rate,
     units: player.chars,
     unitLabel: s.mode.unit,
@@ -931,6 +953,18 @@ function readHud(s, now) {
     reversing: player.reversing,
     lowMomentum: player.lowMomentum && !player.reversing,
     nitro: player.nitro.active,
+    // How full the nitro tank is building towards the next charge - 0
+    // once a charge is actually running (the tank badge covers that) or
+    // once there are none left to earn, so the bar only ever means "on
+    // the way to the next one".
+    nitroCharge:
+      player.nitro.active || player.nitroUsesLeft <= 0
+        ? 0
+        : Math.min(
+            1,
+            Math.max(0, (now - player.nitroCleanSince) / NITRO[s.mode.hasText ? 'type' : 'click'].windowMs),
+          ),
+    nitroUsesLeft: player.nitroUsesLeft,
     jumping: !!player.jump,
     board,
   }

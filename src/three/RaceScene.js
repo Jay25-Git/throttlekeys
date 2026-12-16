@@ -621,7 +621,10 @@ export default class RaceScene {
     this.world?.userData?.update?.(now / 1000, dt, this.camera)
     this.updateCamera(state, dt, phase, now)
     this.updateShadowFocus(state)
-    this.air?.update(dt, state.player.speed, this.camera, !!state.player.nitro?.active)
+    this.air?.update(dt, state.player.speed, this.camera, {
+      nitro: !!state.player.nitro?.active,
+      sprint: now < (state.player.sprintUntil ?? 0),
+    })
     this.dust?.update(dt, this.camera)
     this.birds?.update(dt, state.player.distance)
     positionSun(this.sun, this.camera)

@@ -32,7 +32,7 @@ export const REVERSE_SPEED = 9
 // Nitro asks for a clean, brisk streak and pays out three seconds of boost -
 // but "brisk" and "how long" are tuned per test rather than converted
 // through one shared road speed. Thirty-six words a minute for five seconds
-// is a stretch of fluent typing; 6.8 clicks a second for five is the same
+// is a stretch of fluent typing; 7 clicks a second for five is the same
 // kind of stretch for a clicker, not the same number run through a
 // conversion that would have asked a clicker for a road speed a typist
 // never has to reach. Each one resets on its own clock too, independent of
@@ -40,7 +40,7 @@ export const REVERSE_SPEED = 9
 export const NITRO_DURATION_MS = 3000
 export const NITRO = {
   type: { minRate: 3.0, windowMs: 5000, resetMs: 5000 }, // 3.0 chars/s = 36 wpm
-  click: { minRate: 6.8, windowMs: 5000, resetMs: 15000 }, // 6.8 clicks/s
+  click: { minRate: 7, windowMs: 5000, resetMs: 15000 }, // 7 clicks/s
 }
 // A flat bonus on top of whatever target speed typing already earned, not a
 // multiplier - a multiplier rewards someone already going fast far more than
@@ -49,12 +49,19 @@ export const NITRO_BOOST_MPS = 11
 // A ramp entered mid-nitro launches further - this is the one place nitro's
 // bonus speed is converted into something other than flat road speed.
 export const NITRO_JUMP_FACTOR = 1.45
+// The player only gets to cash the streak in so many times a race - the
+// streak itself can be rebuilt any number of times, but each full tank
+// spent counts against this rather than against the clock alone.
+export const NITRO_MAX_USES = 3
 
 // The pad in front of every ramp: whatever speed a car crosses it at gets
 // multiplied, not added to - the point is to turn even a car that stalled
 // at the ramp's own base a moment ago into one that clears it easily, not
 // to hand everyone the same fixed push nitro already does.
 export const BOOST_PAD_MULTIPLIER = 2
+// How long the pad's own violet-and-yellow sprint wind replaces the
+// ordinary streaking air for, once crossed.
+export const SPRINT_WIND_MS = 1200
 
 // How far back we look to judge "how fast is this person going right now".
 // Short enough to feel responsive, long enough not to jitter between inputs.

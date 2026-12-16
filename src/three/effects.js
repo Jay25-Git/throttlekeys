@@ -40,13 +40,25 @@ const OUTER = 13
 const AHEAD = 26
 const BEHIND = 2
 
+// The ordinary streak colour, nitro's single violet, and the booster
+// pad's own two-tone violet-and-yellow - kept as real Color objects
+// rather than re-built every frame, since every streak reads one of
+// these every frame it is visible.
+const AIR_COLOR = new THREE.Color(0xdfe6f2)
+const NITRO_COLOR = new THREE.Color(0xb84bff)
+const SPRINT_COLORS = [new THREE.Color(0xb84bff), new THREE.Color(0xffe14b)]
+
 export class SpeedAir {
   constructor(scene, { dense = false } = {}) {
     const count = dense ? STREAKS_DENSE : STREAKS
     this.group = new THREE.Group()
     this.group.frustumCulled = false
     this.material = new THREE.MeshBasicMaterial({
-      color: 0xdfe6f2,
+      // White, not the ordinary streak colour - with vertex colours on,
+      // the material colour multiplies whatever each instance is set to
+      // below, so it has to be neutral for that to be the only say in it.
+      color: 0xffffff,
+      vertexColors: true,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -91,12 +103,15 @@ export class SpeedAir {
   // looking without any of this having to know about the track. `nitro`
   // turns the air itself violet for exactly as long as the boost lasts -
   // the same colour the exhaust runs, so the whole car reads as burning a
-  // different fuel rather than just going faster.
-  update(dt, speed, camera, nitro = false) {
+  // different fuel rather than just going faster. `sprint` is the booster
+  // pad's own moment, and wins over nitro if both are somehow true at
+  // once: a violet-and-yellow sprinkle across the streaks rather than one
+  // flat colour, since the pad is a different thing happening, not a
+  // harder nitro.
+  update(dt, speed, camera, { nitro = false, sprint = false } = {}) {
     const strength = THREE.MathUtils.clamp((speed - AIR_FROM) / (AIR_FULL - AIR_FROM), 0, 1)
-    this.material.opacity = strength * (this.dense ? 0.16 : 0.22) * (nitro ? 1.6 : 1)
-    this.material.color.set(nitro ? 0xb84bff : 0xdfe6f2)
-    const showing = strength > 0.01 || nitro
+    this.material.opacity = strength * (this.dense ? 0.16 : 0.22) * (nitro || sprint ? 1.6 : 1)
+    const showing = strength > 0.01 || nitro || sprint
     if (showing !== this.visible) {
       this.visible = showing
       this.group.visible = showing
@@ -120,8 +135,10 @@ export class SpeedAir {
       this.scale.set(1, 1, scale)
       this.matrix.compose(this.pos, this.quat, this.scale)
       this.mesh.setMatrixAt(i, this.matrix)
+      this.mesh.setColorAt(i, sprint ? SPRINT_COLORS[i % 2] : nitro ? NITRO_COLOR : AIR_COLOR)
     }
     this.mesh.instanceMatrix.needsUpdate = true
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
   }
 
   dispose() {

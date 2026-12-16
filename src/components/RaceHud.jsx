@@ -36,6 +36,18 @@ export default function RaceHud({ hud, cameraMode, mirror }) {
           <Pill label="time" value={formatTime(hud.elapsedMs)} />
           {hud.fps > 0 && <Pill label="fps" value={hud.fps} />}
         </div>
+        {hud.nitroUsesLeft > 0 && !hud.nitro && (
+          <div
+            className="nitrobar"
+            role="progressbar"
+            aria-label="Nitro charging"
+            aria-valuenow={Math.round(hud.nitroCharge * 100)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <i style={{ width: `${hud.nitroCharge * 100}%` }} />
+          </div>
+        )}
         {hud.nitro && (
           <div className="nitrotank" role="status" aria-label="Nitro boost active">
             <NitroIcon />

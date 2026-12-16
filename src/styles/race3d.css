@@ -159,6 +159,29 @@
   }
 }
 
+/* The nitro charge bar: empty track, violet-to-purple fill that grows as
+   the streak builds and snaps back to empty the instant it breaks - the
+   width transition is short on purpose, long enough to read as a fill
+   rather than a jump, not long enough to lag behind the streak itself. */
+.nitrobar {
+  margin-top: 0.6rem;
+  width: 130px;
+  height: 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(176, 67, 255, 0.45);
+  background: rgba(20, 8, 30, 0.55);
+  overflow: hidden;
+}
+
+.nitrobar i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #8b3dff, #e3b3ff);
+  box-shadow: 0 0 8px rgba(185, 90, 255, 0.7);
+  transition: width 0.15s linear;
+}
+
 .speedo__read {
   display: flex;
   flex-direction: column;
