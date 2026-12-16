@@ -44,13 +44,18 @@ const OUTER = 13
 const AHEAD = 26
 const BEHIND = 2
 
-// The ordinary streak colour, nitro's single violet, and the booster
-// pad's own two-tone violet-and-yellow - kept as real Color objects
-// rather than re-built every frame, since every streak reads one of
-// these every frame it is visible.
+// Nitro's single violet, and the booster pad's own violet-and-yellow -
+// one shared material colour at a time, the same way the plain streak
+// colour always was, rather than per-instance vertex colours. Per-instance
+// colours on this particular InstancedMesh + MeshBasicMaterial combination
+// rendered nothing at all here - every streak invisible even forced to
+// solid red at full opacity - so the sprint's two-tone look comes from
+// alternating the one shared colour quickly instead of painting two
+// colours on at once.
 const AIR_COLOR = new THREE.Color(0xdfe6f2)
 const NITRO_COLOR = new THREE.Color(0xb84bff)
 const SPRINT_COLORS = [new THREE.Color(0xb84bff), new THREE.Color(0xffe14b)]
+const SPRINT_FLICKER_MS = 70
 
 export class SpeedAir {
   constructor(scene, { dense = false } = {}) {
@@ -58,11 +63,7 @@ export class SpeedAir {
     this.group = new THREE.Group()
     this.group.frustumCulled = false
     this.material = new THREE.MeshBasicMaterial({
-      // White, not the ordinary streak colour - with vertex colours on,
-      // the material colour multiplies whatever each instance is set to
-      // below, so it has to be neutral for that to be the only say in it.
-      color: 0xffffff,
-      vertexColors: true,
+      color: 0xdfe6f2,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -85,6 +86,7 @@ export class SpeedAir {
     this.scale = new THREE.Vector3(1, 1, 1)
     this.visible = false
     this.dense = dense
+    this.sprintClock = 0
     scene.add(this.group)
   }
 
@@ -115,6 +117,16 @@ export class SpeedAir {
   update(dt, speed, camera, { nitro = false, sprint = false } = {}) {
     const strength = THREE.MathUtils.clamp((speed - AIR_FROM) / (AIR_FULL - AIR_FROM), 0, 1)
     this.material.opacity = strength * (this.dense ? 0.16 : 0.22) * (nitro || sprint ? 1.6 : 1)
+    if (sprint) {
+      // Flicks between the two colours rather than blending them - a
+      // violet-and-yellow strobe, not a muddy average of the two.
+      this.sprintClock += dt * 1000
+      const tick = Math.floor(this.sprintClock / SPRINT_FLICKER_MS) % 2
+      this.material.color.copy(SPRINT_COLORS[tick])
+    } else {
+      this.sprintClock = 0
+      this.material.color.copy(nitro ? NITRO_COLOR : AIR_COLOR)
+    }
     const showing = strength > 0.01 || nitro || sprint
     if (showing !== this.visible) {
       this.visible = showing
@@ -139,10 +151,8 @@ export class SpeedAir {
       this.scale.set(1, 1, scale)
       this.matrix.compose(this.pos, this.quat, this.scale)
       this.mesh.setMatrixAt(i, this.matrix)
-      this.mesh.setColorAt(i, sprint ? SPRINT_COLORS[i % 2] : nitro ? NITRO_COLOR : AIR_COLOR)
     }
     this.mesh.instanceMatrix.needsUpdate = true
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
   }
 
   dispose() {
