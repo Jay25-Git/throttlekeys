@@ -31,6 +31,15 @@ const RAMP_SAMPLE_STEP = 10
 // nowhere straight enough for even one.
 const RAMP_STRAIGHT_SLOPE = 0.1
 
+// A booster pad sits on the straight in front of every ramp - close enough
+// that there is no ordinary road left to bleed the burst of speed off
+// again before the ramp's own base, far enough back that crossing it and
+// reaching the ramp are still two separate moments. `RAMP_START_BUFFER`
+// already keeps the earliest ramp a good way past the line, so the pad
+// in front of it never needs a buffer of its own.
+export const BOOST_PAD_LENGTH = 5
+const BOOST_PAD_GAP = 10
+
 // Walks the whole course once, while it is being laid, looking for straight
 // enough stretches with room to spare on both sides of them.
 function findRamps(slopeAt, raceDistance) {
@@ -49,7 +58,12 @@ function findRamps(slopeAt, raceDistance) {
       }
     }
     if (straight) {
-      ramps.push({ start: cursor, end: cursor + RAMP_RUN })
+      ramps.push({
+        start: cursor,
+        end: cursor + RAMP_RUN,
+        boostEnd: cursor - BOOST_PAD_GAP,
+        boostStart: cursor - BOOST_PAD_GAP - BOOST_PAD_LENGTH,
+      })
       cursor += RAMP_SPACING_MIN
     } else {
       cursor += RAMP_SAMPLE_STEP
@@ -63,6 +77,13 @@ function findRamps(slopeAt, raceDistance) {
 // again while it is still airborne.
 export function rampAt(ramps, z) {
   return ramps?.find((r) => z >= r.start && z < r.end) ?? null
+}
+
+// The booster pad belonging to whichever ramp, if any, has one under `z` -
+// shared by the physics, which fires the multiplier once per crossing, and
+// the mesh, so both agree on exactly the same stretch of road.
+export function boosterAt(ramps, z) {
+  return ramps?.find((r) => z >= r.boostStart && z < r.boostEnd) ?? null
 }
 
 // How tall the ramp's own climbing surface is at `z` - zero off a ramp,

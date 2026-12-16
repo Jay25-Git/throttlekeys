@@ -9,8 +9,9 @@ import { timeOrDefault } from '../three/env.js'
 import { cleanPlaylist, cleanRotate } from '../data/music.js'
 import { createBots, paceMultiplier } from './bots.js'
 import { computeClickStats, computeStats } from './stats.js'
-import { rampAt, rampLaunch, rampSurfaceHeight } from '../three/track.js'
+import { boosterAt, rampAt, rampLaunch, rampSurfaceHeight } from '../three/track.js'
 import {
+  BOOST_PAD_MULTIPLIER,
   METERS_PER_CHAR,
   MIN_RAMP_SPEED,
   NITRO,
@@ -158,6 +159,10 @@ export function useRaceEngine() {
       // True only while stopped dead against a ramp too slow to climb - the
       // HUD's cue to reverse and come back at it.
       lowMomentum: false,
+      // Which booster pad (if any) was just multiplied into - set on
+      // crossing, cleared on leaving, so one crossing is one multiply. See
+      // applyRampGate below.
+      boostedPad: null,
       // When the last mistake-free, brisk-enough stretch began, and the
       // earliest time the next nitro is allowed to start - see NITRO in
       // physics.js and stepPhysics below.
@@ -768,6 +773,25 @@ function stepPhysics(s, dt, now) {
   }
 }
 
+// The pad in front of a ramp: a multiplier on whatever speed a car is
+// already doing when it crosses, fired once per approach rather than once
+// per tick spent inside the pad's own short span - tracked by the pad
+// object itself rather than a plain flag, the same way a climbed ramp is,
+// so leaving it and coming back (a reverse-and-retry, say) arms it again.
+// Never while rolling backwards through it: the pad is there to help a
+// car reach the ramp, not to send a reversing one further from it.
+function applyBooster(racer, ramps) {
+  const pad = boosterAt(ramps, racer.distance)
+  if (!pad) {
+    racer.boostedPad = null
+    return
+  }
+  if (pad !== racer.boostedPad && racer.speed > 0) {
+    racer.speed *= BOOST_PAD_MULTIPLIER
+    racer.boostedPad = pad
+  }
+}
+
 // A car is still a car's width short of the top of the ramp when this
 // fires, not already past it - the point is to launch before the surface
 // it was following runs out, not after.
@@ -796,6 +820,8 @@ function applyRampGate(racer, track, now, canReverse) {
 
   const ramps = track?.ramps
   if (!ramps?.length) return
+
+  applyBooster(racer, ramps)
 
   // Already climbing one: tracked by the ramp object itself, not re-derived
   // from distance each tick - at speed, a single frame's travel can carry

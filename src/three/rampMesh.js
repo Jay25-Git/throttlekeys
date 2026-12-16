@@ -34,6 +34,27 @@ const ARROW_MAT = new THREE.MeshStandardMaterial({
   polygonOffsetFactor: -4,
 })
 
+// The booster pad in front of every ramp: a different colour from the ramp
+// itself on purpose - violet and purple rather than the ramp's own orange -
+// so the two read as two different things even at a glance, the pad being
+// what to hit and the ramp being what it is for.
+const BOOST_MAT = new THREE.MeshStandardMaterial({
+  color: 0x7a2de0,
+  emissive: 0x8b3dff,
+  emissiveIntensity: 0.85,
+  roughness: 0.4,
+  side: THREE.DoubleSide,
+})
+const BOOST_ARROW_MAT = new THREE.MeshStandardMaterial({
+  color: 0xe3b3ff,
+  emissive: 0xcf7bff,
+  emissiveIntensity: 1.2,
+  roughness: 0.4,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: -4,
+})
+
 // One arrow shape, built once and reused for every lane on every ramp: a
 // flat triangle-and-shaft painted on the ramp's own surface, pointing up it.
 function arrowGeometry() {
@@ -53,7 +74,48 @@ const ARROW_GEO = arrowGeometry()
 
 export function buildRamps(ramps, track, roadHalfWidth, laneXs) {
   const group = new THREE.Group()
-  for (const ramp of ramps ?? []) group.add(buildOneRamp(ramp, track, roadHalfWidth, laneXs))
+  for (const ramp of ramps ?? []) {
+    group.add(buildOneRamp(ramp, track, roadHalfWidth, laneXs))
+    group.add(buildBoosterPad(ramp, track, roadHalfWidth))
+  }
+  return group
+}
+
+// A glowing strip on the road itself, with three arrows on it rather than
+// one per lane - it is one pad shared by every lane, not a lane marking -
+// pointing the way the ramp's own arrows do. Whatever crosses it gets
+// multiplied straight into useRaceEngine's applyBooster; this only has to
+// agree with that on where the pad actually is, which is why both read
+// `boostStart`/`boostEnd` off the same ramp object rather than each
+// re-deriving their own.
+function buildBoosterPad(ramp, track, hw) {
+  const group = new THREE.Group()
+  const { boostStart, boostEnd } = ramp
+  if (boostStart == null) return group
+  const mid = (boostStart + boostEnd) / 2
+  const length = boostEnd - boostStart
+  const here = track.placeAt(mid, 0)
+
+  const pad = new THREE.Mesh(
+    new THREE.PlaneGeometry(hw * 2 + 0.4, length).rotateX(-Math.PI / 2),
+    BOOST_MAT,
+  )
+  pad.position.set(here.x, 0.03, here.z)
+  pad.rotation.y = here.heading
+  pad.receiveShadow = true
+  group.add(pad)
+
+  // Fixed at three, regardless of how many lanes the grid actually has -
+  // this marks the pad, not a lane to be in, so it does not grow or shrink
+  // with the size of the field the way the ramp's own per-lane arrows do.
+  for (const offset of [-hw * 0.55, 0, hw * 0.55]) {
+    const arrow = new THREE.Mesh(ARROW_GEO, BOOST_ARROW_MAT)
+    const at = track.placeAt(mid, offset)
+    arrow.position.set(at.x, 0.05, at.z)
+    arrow.rotation.y = at.heading
+    arrow.scale.setScalar(1.1)
+    group.add(arrow)
+  }
   return group
 }
 

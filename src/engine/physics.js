@@ -50,6 +50,12 @@ export const NITRO_BOOST_MPS = 11
 // bonus speed is converted into something other than flat road speed.
 export const NITRO_JUMP_FACTOR = 1.45
 
+// The pad in front of every ramp: whatever speed a car crosses it at gets
+// multiplied, not added to - the point is to turn even a car that stalled
+// at the ramp's own base a moment ago into one that clears it easily, not
+// to hand everyone the same fixed push nitro already does.
+export const BOOST_PAD_MULTIPLIER = 20
+
 // How far back we look to judge "how fast is this person going right now".
 // Short enough to feel responsive, long enough not to jitter between inputs.
 export const RATE_WINDOW_MS = 1000
