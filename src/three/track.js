@@ -117,8 +117,14 @@ export function rampLaunch(speed, startHeight = RAMP_PEAK_HEIGHT) {
 // elapsed rather than off height or speed, so it always finishes the dip
 // exactly as the wheels reach the ground regardless of how far this jump
 // carried.
+//
+// Pitch sign follows the same convention the ordinary squat/dive lean
+// already uses on flat ground: negative is nose/front up, positive is
+// nose/front down. `atan2(vy0, vx0)` is the ramp's geometric climb angle,
+// which is positive - so leaving the ramp nose-up means negating it, and
+// the landing attitude, nose dipping down, is a small positive value.
 const JUMP_HOLD_FRACTION = 0.55
-const JUMP_LANDING_PITCH = -0.14
+const JUMP_LANDING_PITCH = 0.14
 
 // Height and pitch at `elapsed` seconds into a jump launched as `launch`
 // above. Height is the real projectile arc; pitch is the attitude curve
@@ -128,7 +134,7 @@ export function jumpPose(elapsed, launch) {
     0,
     launch.startHeight + launch.vy0 * elapsed - 0.5 * RAMP_GRAVITY * elapsed * elapsed,
   )
-  const liftAngle = Math.atan2(launch.vy0, Math.max(launch.vx0, 1))
+  const liftAngle = -Math.atan2(launch.vy0, Math.max(launch.vx0, 1))
   const u = launch.duration > 0 ? clamp01(elapsed / launch.duration) : 1
   let pitch = liftAngle
   if (u > JUMP_HOLD_FRACTION) {

@@ -624,7 +624,10 @@ export default class RaceScene {
       return { y: pose.height, pitch: pose.pitch, onRamp: true }
     }
     const y = rampSurfaceHeight(this.track.ramps, racer.distance)
-    return y > 0 ? { y, pitch: RAMP_LAUNCH_ANGLE, onRamp: true } : { y: 0, pitch: 0, onRamp: false }
+    // Negative, not the raw angle - the same nose-up-is-negative convention
+    // the flat-ground squat/dive lean uses, so the car's front lifts to
+    // match the ramp's climb instead of dipping into it.
+    return y > 0 ? { y, pitch: -RAMP_LAUNCH_ANGLE, onRamp: true } : { y: 0, pitch: 0, onRamp: false }
   }
 
   // Positions one racer's name tag over their car, in screen pixels rather
