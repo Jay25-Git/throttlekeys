@@ -121,6 +121,12 @@ export default class RaceScene {
     // frame-to-frame reading below - see the squat/dive comment further
     // down for why.
     this.pitchAccel = new Map()
+    // Whether each racer was airborne last frame, so the instant landing
+    // happens can actually be caught, and how far landing's own extra
+    // nose-down kick has decayed since - see the landing comment further
+    // down for why it is not just left to the jump's own landing pitch.
+    this.wasAirborne = new Map()
+    this.landDip = new Map()
     this.lastTime = performance.now()
     this.camPos = new THREE.Vector3()
     this.camLook = new THREE.Vector3()
@@ -208,6 +214,8 @@ export default class RaceScene {
           this.cars.set(racer.id, car)
           this.prevSpeeds.set(racer.id, 0)
           this.pitchAccel.set(racer.id, 0)
+          this.wasAirborne.set(racer.id, false)
+          this.landDip.set(racer.id, 0)
           const tag = document.createElement('div')
           tag.className = 'race3d-nametag'
           tag.textContent = racer.name
@@ -499,6 +507,8 @@ export default class RaceScene {
     this.cars.clear()
     this.prevSpeeds.clear()
     this.pitchAccel.clear()
+    this.wasAirborne.clear()
+    this.landDip.clear()
     for (const tag of this.nameTags.values()) tag.remove()
     this.nameTags.clear()
     if (this.world) {
@@ -575,9 +585,25 @@ export default class RaceScene {
       // exactly backwards from "hold it until the pace actually drops".
       const fastness = THREE.MathUtils.clamp((racer.speed - 15) / 45, 0, 1)
       const burst = THREE.MathUtils.clamp(-smoothedAccel * 0.003, -0.02, 0.02)
+
+      // Landing is its own moment, not just the last instant of the jump's
+      // own dive. The jump already eases the nose down on the way in; the
+      // instant the wheels are actually back on the road, the suspension
+      // takes the rest of that momentum and dips a little further before
+      // it settles - caught here as the frame airborne flips to grounded,
+      // and played out as a kick that decays on its own, slower clock
+      // rather than the quick one flat ground normally eases pitch on, so
+      // it reads as a settle rather than a snap back to level.
+      const airborneNow = !!racer.jump
+      if (this.wasAirborne.get(racer.id) && !airborneNow) this.landDip.set(racer.id, 0.11)
+      this.wasAirborne.set(racer.id, airborneNow)
+      const prevDip = this.landDip.get(racer.id) ?? 0
+      const dip = prevDip * Math.max(0, 1 - dt * 4.5)
+      this.landDip.set(racer.id, dip)
+
       const wantPitch = onRamp
         ? exactPitch
-        : THREE.MathUtils.clamp(-fastness * 0.03 + burst, -0.055, 0.025)
+        : THREE.MathUtils.clamp(-fastness * 0.03 + burst + dip, -0.055, 0.09)
       car.rotation.x += (wantPitch - car.rotation.x) * Math.min(1, dt * 20)
       car.rotation.order = 'YXZ'
 
