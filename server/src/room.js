@@ -1,4 +1,11 @@
 import {
+  CLICK_PATTERN_AUTOCORR_LIMIT,
+  CLICK_PATTERN_BUFFER,
+  CLICK_PATTERN_CLEAR_CV,
+  CLICK_PATTERN_CV_LIMIT,
+  CLICK_PATTERN_MIN_SAMPLES,
+  CLICK_PATTERN_STRIKES_TO_ACT,
+  CLICK_PATTERN_STRIKE_COOLDOWN_MS,
   COUNTDOWN_MS,
   C_CONFIG,
   C_FINISH,
@@ -63,6 +70,11 @@ export class RaceRoom {
     // Live progress is deliberately not persisted. It is replaced ten times a
     // second, and a client whose socket drops just sends the next one.
     this.live = new Map()
+    // Each racer's recent click-to-click gaps, in a click-mode race, and how
+    // many separate stretches of suspiciously even clicking they have run up
+    // - also not persisted, for the same reason: it describes this race, not
+    // this player, and starts clean every time one begins.
+    this.clickPatterns = new Map()
   }
 
   async meta() {
@@ -199,6 +211,10 @@ export class RaceRoom {
       // than being dropped onto a track everyone else is halfway down.
       waiting: meta.phase === 'racing',
       host: existing.length === 0,
+      // Kept only to hand to the ban list if this connection turns out to be
+      // an autoclicker - never broadcast, since roster() only ever echoes
+      // the named fields it explicitly picks out.
+      ip: request.headers.get('CF-Connecting-IP') ?? '',
     }
     server.serializeAttachment(me)
 
@@ -281,7 +297,84 @@ export class RaceRoom {
     }
 
     this.live.set(me.id, { chars, ms, at: now })
+
+    // Click-pattern detection is click mode only - a typing test is not what
+    // "autoclicker" means - and only ever runs here online: offline, there is
+    // no room to report into and nothing to check.
+    if (meta.config.mode === 'click') {
+      const flagged = await this.trackClickPattern(ws, me, msg.k)
+      if (flagged) return
+    }
+
     this.broadcast({ t: S_PROGRESS, i: me.id, c: chars, m: ms }, me.id)
+  }
+
+  // A speed cap catches someone absurdly fast; it says nothing about a
+  // patient autoclicker running at an entirely ordinary rate. What gives
+  // that away is not how fast it clicks but how evenly - see CLICK_PATTERN_*
+  // in protocol.js. Returns true once this racer has just been removed for
+  // it, so onProgress knows not to relay the message that got them caught.
+  async trackClickPattern(ws, me, rawDeltas) {
+    const deltas = sanitiseDeltas(rawDeltas)
+    if (!deltas.length) return false
+
+    let state = this.clickPatterns.get(me.id)
+    if (!state) {
+      state = { deltas: [], strikes: 0, lastStrikeAt: 0 }
+      this.clickPatterns.set(me.id, state)
+    }
+    state.deltas.push(...deltas)
+    if (state.deltas.length > CLICK_PATTERN_BUFFER) {
+      state.deltas.splice(0, state.deltas.length - CLICK_PATTERN_BUFFER)
+    }
+    if (state.deltas.length < CLICK_PATTERN_MIN_SAMPLES) return false
+
+    const stats = clickStats(state.deltas)
+    if (!stats) return false
+
+    const now = Date.now()
+    if (stats.cv < CLICK_PATTERN_CV_LIMIT && Math.abs(stats.autocorr) < CLICK_PATTERN_AUTOCORR_LIMIT) {
+      // Spaced out rather than counted on every message: without this, one
+      // bad stretch of clicks would rack up three strikes in the time it
+      // takes to send three reports of essentially the same data.
+      if (now - state.lastStrikeAt >= CLICK_PATTERN_STRIKE_COOLDOWN_MS) {
+        state.strikes++
+        state.lastStrikeAt = now
+      }
+    } else if (stats.cv > CLICK_PATTERN_CLEAR_CV) {
+      state.strikes = 0
+    }
+
+    if (state.strikes < CLICK_PATTERN_STRIKES_TO_ACT) return false
+
+    await this.disqualifyForAutoClicking(ws, me)
+    return true
+  }
+
+  async disqualifyForAutoClicking(ws, me) {
+    this.clickPatterns.delete(me.id)
+    this.send(ws, {
+      t: S_ERROR,
+      msg: 'Removed: your clicks matched an automated pattern, not a human hand.',
+    })
+    if (me.ip) await this.banIp(me.ip)
+    await this.onGone(ws)
+  }
+
+  // Best effort, the same as announce() to the lobby index: a ban that
+  // fails to write is not worse than letting a confirmed autoclicker keep
+  // racing, but it is also not worth failing the removal over.
+  async banIp(ip) {
+    if (!this.env?.BANLIST) return
+    try {
+      const id = this.env.BANLIST.idFromName('global')
+      await this.env.BANLIST.get(id).fetch('https://banlist/ban', {
+        method: 'POST',
+        body: JSON.stringify({ ip }),
+      })
+    } catch {
+      /* see above */
+    }
   }
 
   async onFinish(ws, me, msg) {
@@ -330,6 +423,7 @@ export class RaceRoom {
 
     await this.commit()
     this.live.clear()
+    this.clickPatterns.clear()
     // A race nobody finishes still has to end.
     await this.ctx.storage.setAlarm(meta.goAt + RACE_TIMEOUT_MS)
 
@@ -364,6 +458,7 @@ export class RaceRoom {
     meta.grid = []
     await this.commit()
     this.live.clear()
+    this.clickPatterns.clear()
     await this.ctx.storage.deleteAlarm()
 
     // Everyone is un-readied for the next one, and whoever was waiting out
@@ -396,6 +491,7 @@ export class RaceRoom {
     }
     if (!me) return
     this.live.delete(me.id)
+    this.clickPatterns.delete(me.id)
 
     // A closing socket can still show up in getWebSockets(), so the room is
     // read as whoever is left rather than whoever is listed.
@@ -418,6 +514,36 @@ export class RaceRoom {
 // --- Helpers --------------------------------------------------------------
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || lo)))
+
+// A client reports a handful of its own recent click-to-click gaps per
+// message, not a whole log - bounded and range-checked the same as anything
+// else a socket hands over, since this is still just a number from the wire.
+const MAX_DELTAS_PER_MESSAGE = 10
+function sanitiseDeltas(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .slice(0, MAX_DELTAS_PER_MESSAGE)
+    .map(Number)
+    .filter((n) => Number.isFinite(n) && n > 5 && n < 10000)
+}
+
+// Coefficient of variation and lag-1 autocorrelation of a run of click gaps.
+// Low CV says the gaps are all nearly the same length; autocorrelation near
+// zero says each one was drawn independently of the last, with no drift or
+// rhythm carrying over - together, a pattern a timer produces and a hand
+// essentially never does by accident.
+function clickStats(deltas) {
+  const n = deltas.length
+  const mean = deltas.reduce((a, b) => a + b, 0) / n
+  if (mean <= 0) return null
+  const variance = deltas.reduce((a, b) => a + (b - mean) ** 2, 0) / n
+  const cv = Math.sqrt(variance) / mean
+  let cov = 0
+  for (let i = 0; i < n - 1; i++) cov += (deltas[i] - mean) * (deltas[i + 1] - mean)
+  cov /= Math.max(1, n - 1)
+  const autocorr = variance > 0 ? cov / variance : 0
+  return { cv, autocorr }
+}
 
 function randomSeed() {
   return crypto.getRandomValues(new Uint32Array(1))[0] >>> 0 || 1

@@ -8,7 +8,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy --env production",
     "tail": "wrangler tail --env production",
-    "smoke": "node test/race-smoke.mjs"
+    "smoke": "node test/race-smoke.mjs",
+    "smoke:anticheat": "node test/anticheat-smoke.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

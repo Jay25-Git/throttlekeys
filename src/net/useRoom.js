@@ -22,6 +22,11 @@ export function useRoom(handlers) {
   // Handlers change every render; the socket must not.
   const live = useRef(handlers)
   live.current = handlers
+  // Set the instant a server `error` message arrives, so the socket's own
+  // `close` just after - which a kick for autoclicking always triggers -
+  // reports the reason it actually closed for rather than overwriting it
+  // with the generic "connection lost".
+  const sawServerError = useRef(false)
 
   const leave = useCallback(() => {
     net.current?.close()
@@ -101,12 +106,17 @@ export function useRoom(handlers) {
             setStatus('lobby')
             live.current.onResults?.(msg.standings)
           },
-          error: (msg) => setError(msg.msg),
+          error: (msg) => {
+            sawServerError.current = true
+            setError(msg.msg)
+          },
           closed: () => {
             net.current = null
+            const hadError = sawServerError.current
+            sawServerError.current = false
             setStatus((prev) => {
               if (prev === 'idle') return prev
-              setError('The connection to the room was lost.')
+              if (!hadError) setError('The connection to the room was lost.')
               return 'idle'
             })
           },

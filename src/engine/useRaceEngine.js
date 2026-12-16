@@ -613,7 +613,14 @@ export function useRaceEngine() {
     s.player.chars++
     s.clicks.push({ t: now - s.firstInputAt })
     s.rateHistory.push({ t: now, chars: s.player.chars })
-    if (s.room) s.room.net.progress(s.player.chars, s.room.net.now() - s.serverGoAt)
+    if (s.room) {
+      // The gap since the previous click, not this click's own timestamp -
+      // what the room's autoclicker check actually reads. `undefined` on
+      // the very first click, which has no previous one to measure from.
+      const n = s.clicks.length
+      const gap = n >= 2 ? Math.round(s.clicks[n - 1].t - s.clicks[n - 2].t) : undefined
+      s.room.net.progress(s.player.chars, s.room.net.now() - s.serverGoAt, gap)
+    }
     setClicks(s.player.chars)
   }, [])
 

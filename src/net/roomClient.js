@@ -15,6 +15,12 @@ export const PROGRESS_INTERVAL_MS = 150
 
 const PING_INTERVAL_MS = 15000
 
+// How many banked click gaps ride along on one progress report. Generous
+// next to how few actually pile up between reports at PROGRESS_INTERVAL_MS -
+// this is just a ceiling against a slow connection letting several reports'
+// worth build up at once.
+const MAX_PENDING_CLICK_GAPS = 12
+
 export async function createRoom() {
   const res = await fetch(`${ROOMS_URL}/new`)
   if (!res.ok) throw new Error(`the room server said ${res.status}`)
@@ -50,6 +56,10 @@ export function joinRoom({ code, name, car = '', on = {} }) {
   let bestRtt = Infinity
   let pingTimer = null
   let lastProgressAt = 0
+  // Click-to-click gaps banked since the last progress report actually went
+  // out, so a throttled call to progress() never silently drops the timing
+  // data it was handed - it just rides along on whichever report does send.
+  let pendingClickGaps = []
 
   const ping = () => {
     if (ws.readyState !== WebSocket.OPEN) return
@@ -116,11 +126,21 @@ export function joinRoom({ code, name, car = '', on = {} }) {
     ready: (value) => send({ t: 'ready', ready: value }),
     setConfig: (config) => send({ t: 'config', ...config }),
     finish: (ms) => send({ t: 'finish', m: Math.round(ms) }),
-    progress(chars, ms) {
+    // `clickGap` is the ms since the previous click, click mode only - how
+    // the room tells a human hand from an autoclicker. Banked here rather
+    // than requiring every call to land on a report that actually goes out,
+    // since the throttle below drops most calls silently.
+    progress(chars, ms, clickGap) {
+      if (clickGap != null) pendingClickGaps.push(clickGap)
       const now = Date.now()
       if (now - lastProgressAt < PROGRESS_INTERVAL_MS) return
       lastProgressAt = now
-      send({ t: 'progress', c: chars, m: Math.round(ms) })
+      const msg = { t: 'progress', c: chars, m: Math.round(ms) }
+      if (pendingClickGaps.length) {
+        msg.k = pendingClickGaps.slice(-MAX_PENDING_CLICK_GAPS)
+        pendingClickGaps = []
+      }
+      send(msg)
     },
     close() {
       clearInterval(pingTimer)

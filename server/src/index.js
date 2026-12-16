@@ -1,7 +1,8 @@
 import { RaceRoom } from './room.js'
 import { LobbyIndex } from './lobby.js'
+import { BanList } from './banlist.js'
 
-export { RaceRoom, LobbyIndex }
+export { RaceRoom, LobbyIndex, BanList }
 
 // The Worker is only a doorman. It checks where the request came from, turns a
 // room code into a Durable Object, and hands the socket over. All the state
@@ -53,6 +54,13 @@ export default {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return new Response('expected a websocket upgrade', { status: 426 })
       }
+      // Checked before a room is even woken: an IP just caught running an
+      // autoclicker does not get to make a fresh Durable Object do the work
+      // of refusing it again.
+      const ip = request.headers.get('CF-Connecting-IP') ?? ''
+      if (ip && (await isBanned(env, ip))) {
+        return new Response('temporarily banned for automated clicking', { status: 403 })
+      }
       return roomFor(env, code).fetch(roomUrl(code, url.searchParams.get('name')), request)
     }
 
@@ -61,6 +69,21 @@ export default {
 }
 
 const roomFor = (env, code) => env.ROOM.get(env.ROOM.idFromName(code))
+
+async function isBanned(env, ip) {
+  if (!env.BANLIST) return false
+  try {
+    const id = env.BANLIST.idFromName('global')
+    const res = await env.BANLIST.get(id).fetch(`https://banlist/check?ip=${encodeURIComponent(ip)}`)
+    const { banned } = await res.json()
+    return !!banned
+  } catch {
+    // The ban list is a defence, not a dependency: unreachable means
+    // everyone plays, the same way an unreachable lobby index just means
+    // nobody can browse to a room they already have the code for.
+    return false
+  }
+}
 
 // The DO only ever sees a tidy internal URL, never whatever the client sent.
 function roomUrl(code, name) {

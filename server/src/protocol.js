@@ -8,7 +8,7 @@
 // --- Client -> server -----------------------------------------------------
 export const C_READY = 'ready' // { ready: boolean }
 export const C_CONFIG = 'config' // host only: { mode, difficultyId, raceMeters, botLevel, gridSize }
-export const C_PROGRESS = 'progress' // { c: correct chars, m: ms since GO }
+export const C_PROGRESS = 'progress' // { c: correct chars, m: ms since GO, k?: recent click gaps in ms, click mode only }
 export const C_FINISH = 'finish' // { m: ms since GO }
 export const C_PING = 'ping' // { c: any echo token }
 
@@ -63,6 +63,49 @@ export const RACE_TIMEOUT_MS = 12 * 60 * 1000
 
 // Lobbies are not chat rooms; a message this large is not one of ours.
 export const MAX_MESSAGE_BYTES = 512
+
+// --- Click-pattern detection (online click-mode races only) ---------------
+//
+// MAX_PLAUSIBLE_WPM already catches someone absurdly fast, but a patient
+// autoclicker running at an entirely ordinary rate sails straight under it.
+// What it cannot hide nearly as easily is how EVENLY it spaces its clicks:
+// even one set to its own "random" jitter draws every gap independently from
+// some fixed range, and a real hand's gaps are never this close to the same
+// length as each other - not even a deliberately rhythmic one, which still
+// carries real motor noise click to click.
+//
+// Coefficient of variation (stdev / mean) is the main gate, and it is a
+// meaningfully low bar: CLICK_PATTERN_CV_LIMIT is well under what ordinary,
+// unpractised clicking produces. Lag-1 autocorrelation is a second, much
+// weaker check - a true autoclicker's gaps are drawn independently of each
+// other, so its sample autocorrelation is noisy around zero at these sample
+// sizes, which is exactly why its own limit is loose: tight enough to rule
+// out someone who is unmistakably drifting in a rhythm, loose enough that
+// ordinary sampling noise around zero never clears a strike that CV alone
+// already earned.
+//
+// This has a real ceiling. An autoclicker deliberately set to a WIDE random
+// range (say +-40% rather than +-5%) produces a coefficient of variation
+// close to a genuinely jittery human's, and no statistic computed from
+// timing alone can then tell the two apart - that is not a tuning problem,
+// it is what "indistinguishable" means. What this catches is the default,
+// narrow "humanize" jitter most autoclicker tools ship with, which is the
+// overwhelming majority of real use.
+export const CLICK_PATTERN_MIN_SAMPLES = 30
+export const CLICK_PATTERN_BUFFER = 60
+export const CLICK_PATTERN_CV_LIMIT = 0.1
+export const CLICK_PATTERN_AUTOCORR_LIMIT = 0.4
+// A single suspicious stretch is not a verdict - it takes this many,
+// separated in time so the same few clicks cannot be re-counted over and
+// over, and it clears only on a clearly human stretch rather than decaying
+// back down on its own.
+export const CLICK_PATTERN_STRIKES_TO_ACT = 3
+export const CLICK_PATTERN_STRIKE_COOLDOWN_MS = 2000
+export const CLICK_PATTERN_CLEAR_CV = 0.22
+// How long a confirmed autoclicker's IP is refused a new room, after being
+// removed from this one. Not forever - a shared or reassigned IP should not
+// carry someone else's sentence past the hour.
+export const CLICK_BAN_MS = 60 * 60 * 1000
 
 export const DEFAULT_CONFIG = {
   // Which test the room is racing: 'type' or 'click'. The host's call, like

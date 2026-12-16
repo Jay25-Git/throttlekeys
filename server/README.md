@@ -42,7 +42,7 @@ JSON over one WebSocket, tagged with `t`. Full list in `src/protocol.js`.
 | `ping` | clock sync; answered with the server's `now` |
 | `ready` | toggle ready. When everyone is ready, the race starts |
 | `config` | host only: text tier, race length, bot level, grid size |
-| `progress` | `{c: correct chars, m: ms since GO}`, about six times a second |
+| `progress` | `{c: correct chars, m: ms since GO, k?: recent click gaps in ms}`, about six times a second |
 | `finish` | `{m: ms since GO}` |
 
 | Server sends | Meaning |
@@ -80,9 +80,37 @@ simulation either. Three cheap checks, all in `room.js`:
 - a reported race clock is checked against the room's own - you cannot report
   four seconds of racing one second after GO.
 
-That stops the console one-liner. It does not stop a determined cheat with a
-typing bot, which would need keystroke-level analysis to catch and is not worth
-it at this scale.
+That stops the console one-liner.
+
+### Autoclickers, online click-mode races only
+
+A speed cap says nothing about a patient autoclicker running at an entirely
+ordinary rate. What it cannot hide as easily is how it spaces its clicks: the
+client reports a few of its own recent click-to-click gaps (`k`) alongside
+`progress`, click mode only, and the room reads them for two things:
+
+- **coefficient of variation** (stdev / mean) - a real hand's gaps are never
+  this close to the same length as each other, autoclicker's own "random
+  jitter" included, since that jitter is usually a narrow range;
+- **lag-1 autocorrelation**, much more loosely - mostly there to rule out an
+  unmistakably rhythmic/drifting stream rather than to require independence,
+  since a short sample of genuinely independent gaps is noisy around zero on
+  its own.
+
+Three separate confirmations, spaced out in time rather than counted off one
+burst of messages, gets a racer removed from the room, told why, and their
+connecting IP refused a new room for an hour (`BanList`, one more Durable
+Object alongside `LobbyIndex`). This has a real ceiling: an autoclicker set to
+a *wide* random range produces timing statistically close to a genuinely
+jittery human, and no statistic computed from timing alone can then tell the
+two apart. What it catches is the default, narrow jitter most autoclicker
+tools ship with - the overwhelming majority of real use - not a bespoke,
+heavily randomised one. A determined cheat with a typing bot in the *type*
+test is a different, harder problem (keystroke-level analysis, not click
+timing) and is not covered here.
+
+Offline races never touch this server at all, so there is nothing to detect
+and nothing to turn off - it only ever runs for an online, click-mode race.
 
 ## Deploying
 
