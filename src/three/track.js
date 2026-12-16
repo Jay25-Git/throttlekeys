@@ -133,18 +133,20 @@ export function rampLaunch(speed, startHeight = RAMP_PEAK_HEIGHT) {
 // was on the way up. So pitch is not read off the instantaneous velocity
 // vector (which levels out at the apex and would have the nose dropping
 // while the car is still rising): it holds the exact angle the car left
-// the ramp at for most of the arc, then eases down to a nose-down landing
-// attitude only in the final stretch, timed off the fraction of airtime
-// elapsed rather than off height or speed, so it always finishes the dip
-// exactly as the wheels reach the ground regardless of how far this jump
-// carried.
+// the ramp at for as long as it is still climbing - height still
+// increasing, vertical velocity still positive - and only starts easing
+// towards a nose-down landing attitude the instant that stops being true,
+// at the real apex this launch solves for rather than an arbitrary
+// fraction of the total airtime. The ease itself is timed off how far
+// through the actual fall it is, so it always finishes the dip exactly as
+// the wheels reach the ground regardless of how long the fall back down
+// takes.
 //
 // Pitch sign follows the same convention the ordinary squat/dive lean
 // already uses on flat ground: negative is nose/front up, positive is
 // nose/front down. `atan2(vy0, vx0)` is the ramp's geometric climb angle,
 // which is positive - so leaving the ramp nose-up means negating it, and
 // the landing attitude, nose dipping down, is a small positive value.
-const JUMP_HOLD_FRACTION = 0.55
 const JUMP_LANDING_PITCH = 0.14
 
 // Height and pitch at `elapsed` seconds into a jump launched as `launch`
@@ -156,10 +158,13 @@ export function jumpPose(elapsed, launch) {
     launch.startHeight + launch.vy0 * elapsed - 0.5 * RAMP_GRAVITY * elapsed * elapsed,
   )
   const liftAngle = -Math.atan2(launch.vy0, Math.max(launch.vx0, 1))
-  const u = launch.duration > 0 ? clamp01(elapsed / launch.duration) : 1
+  // The real apex of this launch's own arc - where vy0 - g*t hits zero -
+  // not a fraction of `duration` guessed to land near it.
+  const apex = launch.vy0 / RAMP_GRAVITY
   let pitch = liftAngle
-  if (u > JUMP_HOLD_FRACTION) {
-    const t = (u - JUMP_HOLD_FRACTION) / (1 - JUMP_HOLD_FRACTION)
+  if (elapsed > apex) {
+    const fallDuration = Math.max(launch.duration - apex, 0.0001)
+    const t = clamp01((elapsed - apex) / fallDuration)
     const e = t * t * (3 - 2 * t)
     pitch = liftAngle + (JUMP_LANDING_PITCH - liftAngle) * e
   }

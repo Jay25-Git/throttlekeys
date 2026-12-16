@@ -54,7 +54,7 @@ export const NITRO_JUMP_FACTOR = 1.45
 // multiplied, not added to - the point is to turn even a car that stalled
 // at the ramp's own base a moment ago into one that clears it easily, not
 // to hand everyone the same fixed push nitro already does.
-export const BOOST_PAD_MULTIPLIER = 20
+export const BOOST_PAD_MULTIPLIER = 2
 
 // How far back we look to judge "how fast is this person going right now".
 // Short enough to feel responsive, long enough not to jitter between inputs.
