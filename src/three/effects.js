@@ -17,9 +17,13 @@ const STREAKS = 150
 // reads as wind is more of it.
 const STREAKS_DENSE = 240
 // Nothing shows below the first speed and it is at full strength by the
-// second. Walking pace with the air tearing past would look ridiculous.
-const AIR_FROM = 26 // m/s, about 94 km/h
-const AIR_FULL = 62 // m/s, about 223 km/h
+// second. Walking pace with the air tearing past would look ridiculous -
+// but pitched too high, the setting is on and nobody ever sees it, which
+// reads as broken rather than as subtle. 94 km/h asked for 80+ wpm before
+// anything showed at all; a good deal of ordinary fast typing never got
+// there. Pulled down to speeds a brisk pace actually reaches.
+const AIR_FROM = 14 // m/s, about 50 km/h
+const AIR_FULL = 40 // m/s, about 144 km/h
 
 // `slot.z` is camera-space depth, so it is negative in front of the eye.
 // Streaks spawn ahead, travel towards the camera, pass it and are recycled.
