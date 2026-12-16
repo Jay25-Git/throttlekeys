@@ -167,7 +167,7 @@ function HeavyWarning({ tier, onConfirm, onCancel }) {
   )
 }
 
-// Eleven dials rather than four fixed mixes. A dropdown where there are three
+// Twelve dials rather than four fixed mixes. A dropdown where there are three
 // or more named choices, a toggle where the only question is on or off, and
 // one slider for the one setting that is already a number.
 const TOGGLES = [
@@ -182,6 +182,7 @@ const TOGGLES = [
     label: 'Nitro boost',
     hint: 'A clean, brisk streak earns three seconds of boost.',
   },
+  { key: 'names', label: 'Display names', hint: 'Show each racer’s name over their car.' },
 ]
 
 // Its own dialog, not a panel that unfolds in the page: eleven controls is

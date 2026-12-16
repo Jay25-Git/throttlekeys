@@ -90,6 +90,16 @@ export default class RaceScene {
 
     this.mirror = new RearMirror(this.renderer)
     this.cameraMode = 'chase'
+
+    // Name tags are DOM, not sprites - crisp text at any distance without a
+    // texture atlas, and free text reflow for names of any length. Sat next
+    // to the canvas in the same stacking context the HUD already uses,
+    // rather than inside it, since they move every frame and the HUD does
+    // not.
+    this.nameLayer = document.createElement('div')
+    this.nameLayer.className = 'race3d-nametags'
+    canvas.parentNode?.insertBefore(this.nameLayer, canvas.nextSibling)
+    this.nameTags = new Map()
     // The track is built across several frames, so it can outlive the scene
     // if the view unmounts mid-build - as it does on every StrictMode
     // double-mount. Touching a disposed renderer corrupts the shared WebGL
@@ -107,6 +117,10 @@ export default class RaceScene {
     this.track = null
     this.cars = new Map()
     this.prevSpeeds = new Map()
+    // A slow average of acceleration, kept separately from the raw
+    // frame-to-frame reading below - see the squat/dive comment further
+    // down for why.
+    this.pitchAccel = new Map()
     this.lastTime = performance.now()
     this.camPos = new THREE.Vector3()
     this.camLook = new THREE.Vector3()
@@ -193,6 +207,12 @@ export default class RaceScene {
           this.scene.add(car)
           this.cars.set(racer.id, car)
           this.prevSpeeds.set(racer.id, 0)
+          this.pitchAccel.set(racer.id, 0)
+          const tag = document.createElement('div')
+          tag.className = 'race3d-nametag'
+          tag.textContent = racer.name
+          this.nameLayer.appendChild(tag)
+          this.nameTags.set(racer.id, tag)
         },
       ]),
       ['Finishing touches', () => {
@@ -478,6 +498,9 @@ export default class RaceScene {
     }
     this.cars.clear()
     this.prevSpeeds.clear()
+    this.pitchAccel.clear()
+    for (const tag of this.nameTags.values()) tag.remove()
+    this.nameTags.clear()
     if (this.world) {
       disposeWorld(this.world)
       this.world = null
@@ -525,22 +548,36 @@ export default class RaceScene {
       const { y, pitch: exactPitch, onRamp } = this.rampPoseFor(racer, now)
       car.position.set(at.x, y, at.z)
       car.rotation.y = at.heading
+      this.updateNameTag(racer, car)
 
       const prev = this.prevSpeeds.get(racer.id) ?? 0
       const accel = dt > 0 ? (racer.speed - prev) / dt : 0
       this.prevSpeeds.set(racer.id, racer.speed)
 
-      // Squat under power, dive when lifting off, on flat ground; the
-      // ramp's own slope or the jump's own velocity angle once there is
-      // one. One blend for all three, not a hard switch between them - a
-      // real suspension catches up to a new angle, it does not teleport to
-      // it, and the last version of this snapped pitch the instant the car
-      // crossed onto or off a ramp, which read as the car cutting through
-      // it rather than riding up it. Quick enough (under a tenth of a
-      // second to settle) that it still reads as exact, not laggy.
+      // Typing is not a smooth throttle - every character lands a little
+      // early or a little late, and the car's raw, frame-to-frame
+      // acceleration jitters with it. Smoothed over a few tenths of a
+      // second - long enough to average out single keystrokes, short
+      // enough to still rise and fall with the pace itself.
+      const prevSmoothed = this.pitchAccel.get(racer.id) ?? 0
+      const smoothedAccel = prevSmoothed + (accel - prevSmoothed) * Math.min(1, dt * 3.2)
+      this.pitchAccel.set(racer.id, smoothedAccel)
+
+      // Squat is two things, not one: a lasting tilt that tracks how fast
+      // the car actually is right now, which is what holds the nose up
+      // through a fast, uneven stretch of typing instead of settling flat
+      // the instant acceleration itself settles to zero at a steady pace -
+      // and a quick burst of extra squat or dive on top of that, from the
+      // smoothed acceleration above, for the moment the pace is still
+      // climbing or has just fallen off. Reading only the burst, the way
+      // this used to, is what let the tilt sink back to level the moment
+      // the car stopped speeding up even though it was still going fast -
+      // exactly backwards from "hold it until the pace actually drops".
+      const fastness = THREE.MathUtils.clamp((racer.speed - 15) / 45, 0, 1)
+      const burst = THREE.MathUtils.clamp(-smoothedAccel * 0.003, -0.02, 0.02)
       const wantPitch = onRamp
         ? exactPitch
-        : THREE.MathUtils.clamp(-accel * 0.0035, -0.035, 0.035)
+        : THREE.MathUtils.clamp(-fastness * 0.03 + burst, -0.055, 0.025)
       car.rotation.x += (wantPitch - car.rotation.x) * Math.min(1, dt * 20)
       car.rotation.order = 'YXZ'
 
@@ -588,6 +625,36 @@ export default class RaceScene {
     }
     const y = rampSurfaceHeight(this.track.ramps, racer.distance)
     return y > 0 ? { y, pitch: RAMP_LAUNCH_ANGLE, onRamp: true } : { y: 0, pitch: 0, onRamp: false }
+  }
+
+  // Positions one racer's name tag over their car, in screen pixels rather
+  // than world space - it is a DOM element, not a sprite in the scene.
+  updateNameTag(racer, car) {
+    const tag = this.nameTags.get(racer.id)
+    if (!tag) return
+    if (!QUALITY[this.quality].names) {
+      if (tag.style.display !== 'none') tag.style.display = 'none'
+      return
+    }
+    this._tagWorld ??= new THREE.Vector3()
+    this._tagView ??= new THREE.Vector3()
+    const world = this._tagWorld.set(car.position.x, car.position.y + 1.85, car.position.z)
+    const view = this._tagView.copy(world).applyMatrix4(this.camera.matrixWorldInverse)
+    // Behind the near plane: skip the projection rather than draw it, since
+    // the perspective divide throws a point back there onto the opposite
+    // side of the screen instead of simply failing to show it.
+    if (view.z > -this.camera.near) {
+      tag.style.display = 'none'
+      return
+    }
+    world.project(this.camera)
+    const canvas = this.renderer.domElement
+    const w = canvas.clientWidth || window.innerWidth
+    const h = canvas.clientHeight || window.innerHeight
+    const x = (world.x * 0.5 + 0.5) * w
+    const y = (1 - (world.y * 0.5 + 0.5)) * h
+    tag.style.display = ''
+    tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`
   }
 
   updateCamera(state, dt, phase, now) {
@@ -687,6 +754,7 @@ export default class RaceScene {
   dispose() {
     this.disposed = true
     this.teardownRace()
+    this.nameLayer.remove()
     this.mirror.dispose()
     this.scene.background?.dispose?.()
     this.scene.environment?.dispose?.()

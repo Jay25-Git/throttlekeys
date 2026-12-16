@@ -7,6 +7,36 @@
   background: #0a0b0f;
 }
 
+/* Name tags: plain DOM floating over each car, not sprites in the scene -
+   crisp at any distance and free text layout for a name of any length.
+   Positioned by JS in screen pixels every frame; the CSS only says how one
+   looks and that the layer itself never eats a click or a keypress. */
+.race3d-nametags {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.race3d-nametag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #fff;
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+  background: rgba(14, 14, 17, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  margin-bottom: 0.4rem;
+}
+
 /* ---- Heads-up overlays ---- */
 .hud {
   position: absolute;

@@ -41,6 +41,7 @@ export const QUALITY = {
     // Custom is the only place either can be turned off.
     ramps: true,
     nitro: true,
+    names: true,
   },
   medium: {
     id: 'medium',
@@ -71,6 +72,7 @@ export const QUALITY = {
     // Custom is the only place either can be turned off.
     ramps: true,
     nitro: true,
+    names: true,
   },
   high: {
     id: 'high',
@@ -104,6 +106,7 @@ export const QUALITY = {
     // Custom is the only place either can be turned off.
     ramps: true,
     nitro: true,
+    names: true,
   },
   // Everything above is the same world drawn harder. Everything in `god` is
   // a different one: trees grown branch by branch instead of repeated, grass
@@ -140,6 +143,7 @@ export const QUALITY = {
     // Custom is the only place either can be turned off.
     ramps: true,
     nitro: true,
+    names: true,
   },
   god: {
     id: 'god',
@@ -176,6 +180,7 @@ export const QUALITY = {
     dust: true,
     ramps: true,
     nitro: true,
+    names: true,
   },
 }
 
@@ -260,6 +265,7 @@ export const DEFAULT_CUSTOM_SETTINGS = {
   distance: 1,
   ramps: true,
   nitro: true,
+  names: true,
 }
 
 // The one place a settings object turns into a tier. Everything downstream
@@ -307,6 +313,7 @@ export function resolveCustomQuality(settings = {}) {
     carGraphics: s.carGraphics,
     ramps: !!s.ramps,
     nitro: !!s.nitro,
+    names: !!s.names,
   }
 }
 

@@ -107,17 +107,35 @@ export function rampLaunch(speed, startHeight = RAMP_PEAK_HEIGHT) {
   return { vy0, vx0, duration, startHeight }
 }
 
+// A car is not a shell in free-fall - absent a hand on it, it leaves a ramp
+// at the ramp's own angle and holds that attitude, the same rigid body it
+// was on the way up. So pitch is not read off the instantaneous velocity
+// vector (which levels out at the apex and would have the nose dropping
+// while the car is still rising): it holds the exact angle the car left
+// the ramp at for most of the arc, then eases down to a nose-down landing
+// attitude only in the final stretch, timed off the fraction of airtime
+// elapsed rather than off height or speed, so it always finishes the dip
+// exactly as the wheels reach the ground regardless of how far this jump
+// carried.
+const JUMP_HOLD_FRACTION = 0.55
+const JUMP_LANDING_PITCH = -0.14
+
 // Height and pitch at `elapsed` seconds into a jump launched as `launch`
-// above. Pitch is the actual velocity vector's angle, nose up leaving the
-// ramp and nose down into the landing by however much further it fell than
-// it rose - steeper than the launch angle, because it did.
+// above. Height is the real projectile arc; pitch is the attitude curve
+// described above, continuous with the ramp's own angle at elapsed = 0.
 export function jumpPose(elapsed, launch) {
   const height = Math.max(
     0,
     launch.startHeight + launch.vy0 * elapsed - 0.5 * RAMP_GRAVITY * elapsed * elapsed,
   )
-  const vy = launch.vy0 - RAMP_GRAVITY * elapsed
-  const pitch = Math.atan2(vy, Math.max(launch.vx0, 1))
+  const liftAngle = Math.atan2(launch.vy0, Math.max(launch.vx0, 1))
+  const u = launch.duration > 0 ? clamp01(elapsed / launch.duration) : 1
+  let pitch = liftAngle
+  if (u > JUMP_HOLD_FRACTION) {
+    const t = (u - JUMP_HOLD_FRACTION) / (1 - JUMP_HOLD_FRACTION)
+    const e = t * t * (3 - 2 * t)
+    pitch = liftAngle + (JUMP_LANDING_PITCH - liftAngle) * e
+  }
   return { height, pitch }
 }
 
