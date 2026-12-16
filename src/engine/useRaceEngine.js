@@ -9,7 +9,7 @@ import { timeOrDefault } from '../three/env.js'
 import { cleanPlaylist, cleanRotate } from '../data/music.js'
 import { createBots, paceMultiplier } from './bots.js'
 import { computeClickStats, computeStats } from './stats.js'
-import { rampAt, rampLaunch } from '../three/track.js'
+import { rampAt, rampLaunch, rampSurfaceHeight } from '../three/track.js'
 import {
   METERS_PER_CHAR,
   MIN_RAMP_SPEED,
@@ -150,6 +150,11 @@ export function useRaceEngine() {
       // Set the instant a ramp is cleared at speed; cleared again once the
       // jump's own duration has played out. See applyRampGate below.
       jump: null,
+      // Which ramp (if any) is currently being climbed - set once on entry,
+      // cleared on launch or on backing off it. Not the same thing as
+      // `jump`: this is true for the whole slow climb, `jump` only for the
+      // instant the car is actually in the air.
+      rampCommitted: null,
       // True only while stopped dead against a ramp too slow to climb - the
       // HUD's cue to reverse and come back at it.
       lowMomentum: false,
@@ -763,33 +768,72 @@ function stepPhysics(s, dt, now) {
   }
 }
 
-// Shared by the player, the bots and the remote racers: lands a finished
-// jump, launches a new one off anything fast enough to clear, and - only
-// where `canReverse` is true, which is only ever the player - stops the car
-// dead at the base of anything too slow to, instead of letting it crawl
-// through a ramp it never actually climbed.
+// A car is still a car's width short of the top of the ramp when this
+// fires, not already past it - the point is to launch before the surface
+// it was following runs out, not after.
+const RAMP_LAUNCH_TRIGGER = 0.5
+
+// Shared by the player, the bots and the remote racers.
+//
+// A ramp is two separate questions, not one: can this car climb it at all
+// (asked once, the instant it is reached, and only the player can fail it
+// and try again), and has it now reached the far edge still on the
+// surface it has been riding since (asked every tick after that, for
+// everyone, since nothing here has anything to gain by denying a slow bot
+// its jump rather than just giving it a small one).
+//
+// Getting those confused - launching the instant a ramp is reached, speed
+// allowing - is what had a car snap from the ground straight to the
+// height of the far edge: it never actually rode the slope in between,
+// because there was no "in between" in the code, only "entered" and
+// "launched" with nothing in it. Climbing itself needs nothing added here
+// at all - rampSurfaceHeight already puts the car at the right height for
+// wherever it is on the ramp, every frame, for exactly as long as this
+// function leaves `racer.jump` alone.
 function applyRampGate(racer, track, now, canReverse) {
   if (racer.jump && now - racer.jump.t0 >= racer.jump.launch.duration * 1000) racer.jump = null
+  if (racer.jump) return // airborne - let the jump play out untouched
 
   const ramps = track?.ramps
   if (!ramps?.length) return
-  const ramp = rampAt(ramps, racer.distance)
-  if (!ramp || (racer.jump && racer.jump.ramp === ramp)) return
 
-  if (racer.speed >= MIN_RAMP_SPEED) {
-    // Nitro launches further by actually leaving faster, not by stretching
-    // the same jump out - the extra height, airtime and distance all follow
-    // from that one number the same way they would for any other speed.
-    const launchSpeed = racer.nitro?.active ? racer.speed * NITRO_JUMP_FACTOR : racer.speed
-    racer.jump = { ramp, t0: now, launch: rampLaunch(launchSpeed) }
-    racer.lowMomentum = false
-  } else if (canReverse) {
+  // Already climbing one: tracked by the ramp object itself, not re-derived
+  // from distance each tick - at speed, a single frame's travel can carry
+  // distance past the ramp's own `end`, and from that tick on rampAt can no
+  // longer see it. Checked against the remembered ramp instead, so the
+  // frame that matters most - the one where the edge is actually reached -
+  // is never the one that gets missed.
+  if (racer.rampCommitted) {
+    const ramp = racer.rampCommitted
+    if (racer.distance >= ramp.end - RAMP_LAUNCH_TRIGGER) {
+      const launchSpeed = racer.nitro?.active ? racer.speed * NITRO_JUMP_FACTOR : racer.speed
+      // Wherever it actually is counts as the launch height, clamped inside
+      // the ramp's own span - not always the full peak - so a launch fired
+      // a touch early, or a tick that overshot the edge, both pick up the
+      // jump from exactly the height the climb had already reached instead
+      // of snapping to one.
+      const at = Math.min(racer.distance, ramp.end - 0.001)
+      const startHeight = rampSurfaceHeight(ramps, Math.max(ramp.start, at))
+      racer.jump = { ramp, t0: now, launch: rampLaunch(Math.max(launchSpeed, 1), startHeight) }
+      racer.rampCommitted = null
+    }
+    return
+  }
+
+  // Not on one yet: has a new ramp just been reached? Asked once, the
+  // instant it has - below the line, only the player can back up and come
+  // again; a bot or a remote car simply climbs regardless, since neither
+  // has any way to retry a ramp it stopped at.
+  const ramp = rampAt(ramps, racer.distance)
+  if (!ramp) return
+
+  if (racer.speed < MIN_RAMP_SPEED && canReverse) {
     racer.distance = ramp.start
     racer.lowMomentum = true
+    return // re-asked next tick, pinned at the base until speed is back
   }
-  // A bot or a remote car that is too slow gets neither branch: no jump, but
-  // no wall either. They have no way to back up and try again, so pinning
-  // them here would be a dead stop they can never recover from.
+  racer.rampCommitted = ramp
+  racer.lowMomentum = false
 }
 
 function sampleAndHud(s, now, setHud) {

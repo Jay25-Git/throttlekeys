@@ -93,12 +93,18 @@ const RAMP_GRAVITY = 22
 // Solved once, at the instant a ramp is cleared: the vertical and
 // along-track components of leaving at this speed and this angle, and how
 // long until height returns to zero - the positive root of
-// 0 = peak + vy0*t - 0.5*g*t^2.
-export function rampLaunch(speed) {
+// 0 = startHeight + vy0*t - 0.5*g*t^2.
+//
+// `startHeight` is wherever the car actually was when it launched, not
+// always the ramp's own full peak - a launch triggered a touch before the
+// true edge (or, at speed, a tick that landed slightly past it) leaves at
+// whatever height that was, so the jump always picks up from exactly where
+// the climb left off instead of snapping to the peak regardless.
+export function rampLaunch(speed, startHeight = RAMP_PEAK_HEIGHT) {
   const vy0 = speed * Math.sin(RAMP_LAUNCH_ANGLE)
   const vx0 = speed * Math.cos(RAMP_LAUNCH_ANGLE)
-  const duration = (vy0 + Math.sqrt(vy0 * vy0 + 2 * RAMP_GRAVITY * RAMP_PEAK_HEIGHT)) / RAMP_GRAVITY
-  return { vy0, vx0, duration }
+  const duration = (vy0 + Math.sqrt(vy0 * vy0 + 2 * RAMP_GRAVITY * startHeight)) / RAMP_GRAVITY
+  return { vy0, vx0, duration, startHeight }
 }
 
 // Height and pitch at `elapsed` seconds into a jump launched as `launch`
@@ -108,7 +114,7 @@ export function rampLaunch(speed) {
 export function jumpPose(elapsed, launch) {
   const height = Math.max(
     0,
-    RAMP_PEAK_HEIGHT + launch.vy0 * elapsed - 0.5 * RAMP_GRAVITY * elapsed * elapsed,
+    launch.startHeight + launch.vy0 * elapsed - 0.5 * RAMP_GRAVITY * elapsed * elapsed,
   )
   const vy = launch.vy0 - RAMP_GRAVITY * elapsed
   const pitch = Math.atan2(vy, Math.max(launch.vx0, 1))
